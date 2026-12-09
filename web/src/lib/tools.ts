@@ -26,7 +26,17 @@ export type ToolSlug =
   | "pdf-to-word"
   | "pdf-to-jpg"
   | "pdf-to-excel"
-  | "repair-pdf";
+  | "repair-pdf"
+  | "organize-pdf"
+  | "sign-pdf"
+  | "edit-pdf"
+  | "crop-pdf"
+  | "fill-form"
+  | "redact-pdf"
+  | "compare-pdf"
+  | "pdf-to-pptx"
+  | "pdf-to-pdfa"
+  | "html-to-pdf";
 
 interface ToolText {
   name: string;
@@ -269,6 +279,136 @@ export const tools: Tool[] = [
     text: {
       ar: { name: "إصلاح PDF", desc: "أعد بناء ملف تالف لا يفتح أو يفتح ناقصاً.", action: "إصلاح الملف" },
       en: { name: "Repair PDF", desc: "Rebuild a damaged file that won't open or opens incomplete.", action: "Repair" },
+    },
+  },
+  {
+    slug: "organize-pdf",
+    category: "organize",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "client",
+    next: ["page-numbers", "compress-pdf"],
+    text: {
+      ar: { name: "ترتيب الصفحات", desc: "اسحب الصفحات لترتيبها، ودوّر ما تشاء منها أو احذفه.", action: "حفظ الترتيب" },
+      en: { name: "Organize pages", desc: "Drag pages into order, and rotate or delete any of them.", action: "Save order" },
+    },
+  },
+  {
+    slug: "sign-pdf",
+    category: "security",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "client",
+    next: ["protect-pdf", "merge-pdf"],
+    text: {
+      ar: { name: "توقيع PDF", desc: "ارسم توقيعك أو اكتبه أو ارفع صورته، ثم ضعه حيث تريد.", action: "توقيع الملف" },
+      en: { name: "Sign PDF", desc: "Draw, type or upload your signature, then place it where you want.", action: "Sign" },
+    },
+  },
+  {
+    slug: "edit-pdf",
+    category: "edit",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "client",
+    next: ["sign-pdf", "compress-pdf"],
+    text: {
+      ar: { name: "تعديل PDF", desc: "أضف نصاً أو صوراً فوق صفحاتك، بالعربية أو الإنجليزية.", action: "حفظ التعديلات" },
+      en: { name: "Edit PDF", desc: "Add text or images on top of your pages, in Arabic or English.", action: "Save changes" },
+    },
+  },
+  {
+    slug: "crop-pdf",
+    category: "edit",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "client",
+    next: ["compress-pdf", "merge-pdf"],
+    text: {
+      ar: { name: "قص PDF", desc: "اقطع الهوامش الزائدة من كل الصفحات.", action: "قص الصفحات" },
+      en: { name: "Crop PDF", desc: "Trim the extra margins from every page.", action: "Crop" },
+    },
+  },
+  {
+    slug: "fill-form",
+    category: "edit",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "client",
+    next: ["sign-pdf", "protect-pdf"],
+    text: {
+      ar: { name: "تعبئة النماذج", desc: "املأ حقول نموذج PDF واحفظه.", action: "حفظ النموذج" },
+      en: { name: "Fill form", desc: "Fill in the fields of a PDF form and save it.", action: "Save form" },
+    },
+  },
+  {
+    slug: "redact-pdf",
+    category: "security",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "server",
+    next: ["protect-pdf", "compress-pdf"],
+    text: {
+      ar: { name: "تنقيح PDF", desc: "احذف الكلمات والأرقام الحساسة نهائياً، لا تغطيتها فقط.", action: "تنقيح الملف" },
+      en: { name: "Redact PDF", desc: "Permanently remove sensitive words and numbers, not just cover them.", action: "Redact" },
+    },
+  },
+  {
+    slug: "compare-pdf",
+    category: "optimize",
+    accept: PDF,
+    multiple: true,
+    minFiles: 2,
+    runsOn: "server",
+    next: [],
+    text: {
+      ar: { name: "مقارنة ملفين", desc: "ضع نسختين جنباً إلى جنب؛ المحذوف بالأحمر والمضاف بالأخضر.", action: "مقارنة" },
+      en: { name: "Compare PDF", desc: "Two versions side by side: removed text in red, added in green.", action: "Compare" },
+    },
+  },
+  {
+    slug: "pdf-to-pptx",
+    category: "convert",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "server",
+    next: [],
+    text: {
+      ar: { name: "PDF إلى PowerPoint", desc: "حوّل كل صفحة إلى شريحة.", action: "تحويل إلى PowerPoint" },
+      en: { name: "PDF to PowerPoint", desc: "Turn every page into a slide.", action: "Convert to PowerPoint" },
+    },
+  },
+  {
+    slug: "pdf-to-pdfa",
+    category: "convert",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "server",
+    next: [],
+    text: {
+      ar: { name: "PDF إلى PDF/A", desc: "احفظ ملفك بصيغة الأرشفة طويلة المدى.", action: "تحويل إلى PDF/A" },
+      en: { name: "PDF to PDF/A", desc: "Save your file in the long-term archiving format.", action: "Convert to PDF/A" },
+    },
+  },
+  {
+    slug: "html-to-pdf",
+    category: "convert",
+    accept: ".html,.htm",
+    multiple: false,
+    minFiles: 1,
+    runsOn: "server",
+    next: ["compress-pdf", "merge-pdf"],
+    text: {
+      ar: { name: "HTML إلى PDF", desc: "حوّل صفحة HTML محفوظة إلى ملف PDF.", action: "تحويل إلى PDF" },
+      en: { name: "HTML to PDF", desc: "Turn a saved HTML page into a PDF.", action: "Convert to PDF" },
     },
   },
 ];

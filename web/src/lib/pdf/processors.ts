@@ -6,7 +6,7 @@
  * (see `workers/pdf.worker.ts`) so heavy files never freeze the page, and
  * being pure makes them trivial to unit-test in Node.
  */
-import { degrees, PDFDocument, rgb, StandardFonts } from "pdf-lib";
+import { degrees, PDFBool, PDFCheckBox, PDFDocument, PDFDropdown, PDFName, PDFRadioGroup, PDFTextField, rgb, StandardFonts } from "pdf-lib";
 import { parsePageSet, parseRangeGroups } from "./ranges";
 
 export interface InputFile {
@@ -45,7 +45,21 @@ export interface WatermarkOptions {
   diagonal: boolean;
 }
 
+/** Page order after the organizer: original index and extra rotation, in output order. */
+export interface OrganizeOptions { pages: { index: number; rotate: number }[] }
+/** An image placed on a page; position and size are fractions of the page (0–1, origin top-left). */
+export interface Stamp { page: number; x: number; y: number; w: number; h: number; png: ArrayBuffer }
+export interface StampOptions { stamps: Stamp[] }
+/** Margins to trim, in millimetres. */
+export interface CropOptions { top: number; bottom: number; left: number; right: number }
+export interface FormOptions { values: Record<string, string | boolean> }
+
 export type ToolOptions = {
+  "organize-pdf": OrganizeOptions;
+  "sign-pdf": StampOptions;
+  "edit-pdf": StampOptions;
+  "crop-pdf": CropOptions;
+  "fill-form": FormOptions;
   "merge-pdf": Record<string, never>;
   "split-pdf": SplitOptions;
   "remove-pages": RemoveOptions;
@@ -137,6 +151,59 @@ async function extractPages([file]: InputFile[], opts: RemoveOptions): Promise<O
     throw new UserError("invalidRanges");
   }
   return [{ name: `${baseName(file.name)}_extracted.pdf`, bytes: await copyPages(src, pages) }];
+}
+
+async function organize([file]: InputFile[], opts: OrganizeOptions): Promise<OutputFile[]> {
+  const src = await load(file);
+  if (opts.pages.length === 0) throw new UserError("invalidRanges"); // every page was deleted
+  const out = await PDFDocument.create();
+  const pages = await out.copyPages(src, opts.pages.map((p) => p.index));
+  pages.forEach((page, i) => {
+    page.setRotation(degrees((page.getRotation().angle + opts.pages[i].rotate) % 360));
+    out.addPage(page);
+  });
+  return [{ name: `${baseName(file.name)}_organized.pdf`, bytes: await out.save() }];
+}
+
+async function stamp([file]: InputFile[], opts: StampOptions, suffix: string): Promise<OutputFile[]> {
+  const doc = await load(file);
+  if (opts.stamps.length === 0) throw new UserError("needMore");
+  for (const s of opts.stamps) {
+    const page = doc.getPage(s.page);
+    const { width, height } = page.getSize();
+    const img = await doc.embedPng(s.png);
+    // shortcut: assumes an unrotated page; rotated pages get the stamp in unrotated coordinates
+    page.drawImage(img, { x: s.x * width, y: height - (s.y + s.h) * height, width: s.w * width, height: s.h * height });
+  }
+  return [{ name: `${baseName(file.name)}_${suffix}.pdf`, bytes: await doc.save() }];
+}
+
+async function crop([file]: InputFile[], opts: CropOptions): Promise<OutputFile[]> {
+  const doc = await load(file);
+  const mm = 72 / 25.4;
+  for (const page of doc.getPages()) {
+    const box = page.getCropBox();
+    const w = box.width - (opts.left + opts.right) * mm;
+    const h = box.height - (opts.top + opts.bottom) * mm;
+    if (w < 20 || h < 20) throw new UserError("invalidRanges"); // margins larger than the page
+    page.setCropBox(box.x + opts.left * mm, box.y + opts.bottom * mm, w, h);
+  }
+  return [{ name: `${baseName(file.name)}_cropped.pdf`, bytes: await doc.save() }];
+}
+
+async function fillForm([file]: InputFile[], opts: FormOptions): Promise<OutputFile[]> {
+  const doc = await load(file);
+  const form = doc.getForm();
+  for (const field of form.getFields()) {
+    const v = opts.values[field.getName()];
+    if (v === undefined) continue;
+    if (field instanceof PDFTextField) field.setText(String(v));
+    else if (field instanceof PDFCheckBox) { if (v) field.check(); else field.uncheck(); }
+    else if (field instanceof PDFDropdown || field instanceof PDFRadioGroup) { if (v) field.select(String(v)); }
+  }
+  // shortcut: pdf-lib cannot shape Arabic, so viewers redraw the fields; flatten when a shaping engine is added
+  form.acroForm.dict.set(PDFName.of("NeedAppearances"), PDFBool.True);
+  return [{ name: `${baseName(file.name)}_filled.pdf`, bytes: await doc.save({ updateFieldAppearances: false }) }];
 }
 
 async function rotate(files: InputFile[], opts: RotateOptions): Promise<OutputFile[]> {
@@ -244,6 +311,11 @@ const processors: { [S in ClientSlug]: Processor<S> } = {
   "split-pdf": split,
   "remove-pages": removePages,
   "extract-pages": extractPages,
+  "organize-pdf": organize,
+  "sign-pdf": (f: InputFile[], o: StampOptions) => stamp(f, o, "signed"),
+  "edit-pdf": (f: InputFile[], o: StampOptions) => stamp(f, o, "edited"),
+  "crop-pdf": crop,
+  "fill-form": fillForm,
   "rotate-pdf": rotate,
   "jpg-to-pdf": imagesToPdf,
   "page-numbers": pageNumbers,

@@ -47,7 +47,8 @@ def run(client, tool, files, options=None, expect="done"):
 def test_health_lists_tools(client):
     tools = client.get("/health").json()["tools"]
     assert set(tools) == {"compress-pdf", "office-to-pdf", "protect-pdf", "unlock-pdf", "ocr-pdf", "pdf-to-word",
-                          "pdf-to-jpg", "pdf-to-excel", "repair-pdf"}
+                          "pdf-to-jpg", "pdf-to-excel", "repair-pdf",
+                          "redact-pdf", "compare-pdf", "pdf-to-pptx", "pdf-to-pdfa", "html-to-pdf"}
 
 
 @pytest.mark.skipif(not TOOLS["compress-pdf"].is_available(), reason="Ghostscript not installed")
@@ -158,3 +159,8 @@ def test_pdf_to_word_ocrs_scanned_pages(client):
 def test_pdf_to_jpg_zips_pages(client):
     _, state = run(client, "pdf-to-jpg", [("two.pdf", make_pdf(2), "application/pdf")], {"dpi": 96})
     assert state["output_name"].endswith(".zip")
+
+
+def test_compare_two_pdfs(client):
+    _, state = run(client, "compare-pdf", [("a.pdf", make_pdf(1), "application/pdf"), ("b.pdf", make_pdf(2), "application/pdf")])
+    assert state["output_name"].endswith("_compare.pdf")

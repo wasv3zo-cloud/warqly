@@ -18,6 +18,16 @@ const marks: Record<ToolSlug, string> = {
   "pdf-to-jpg": "M9 16l2-2.5 1.5 1.5 1.5-2 1.5 3z M3.5 12h2 M4.5 11l1 1-1 1",
   "pdf-to-excel": "M9 10.5h6v6H9z M9 13.5h6 M12 10.5v6",
   "repair-pdf": "M10 10.5l4 4 M14.5 10a1.5 1.5 0 0 1-2 2l-2.5 2.5a1 1 0 0 1-1.5-1.5L11 10.5a1.5 1.5 0 0 1 2-2",
+  "organize-pdf": "M9 10h2.5v2.5H9z M12.5 10H15v2.5h-2.5z M9 14h2.5v2.5H9z M12.5 14H15v2.5h-2.5z",
+  "sign-pdf": "M8.5 16c1.5-2.5 2.5-4 3.2-3.4.8.6-1 3.2.2 3.2 1 0 1.6-1.6 2.6-1.6.7 0 .5 1.2 1.5 1.2",
+  "edit-pdf": "M9 16.5l1-3 4.5-4.5 2 2-4.5 4.5z",
+  "crop-pdf": "M10 8.5v7.5h7.5 M8 10.5h7.5V18",
+  "fill-form": "M9 10.5h6v2H9z M9 14.5h6v2H9z",
+  "redact-pdf": "M9 10.5h6v1.8H9z M9 14h4v1.8H9z",
+  "compare-pdf": "M12 9v9 M9.5 11h-1 M15.5 11h1 M9.5 14h-1 M15.5 14h1",
+  "pdf-to-pptx": "M9 10.5h6v4.5H9z M12 15v2",
+  "pdf-to-pdfa": "M9.5 16.5l2.5-6 2.5 6 M10.4 14.5h3.2",
+  "html-to-pdf": "M10 11l-2 2 2 2 M14 11l2 2-2 2",
   "ocr-pdf": "M9 10.5h6 M9 13h6 M9 15.5h3.5 M3.5 7V4.5H6 M20.5 7V4.5H18",
 };
 

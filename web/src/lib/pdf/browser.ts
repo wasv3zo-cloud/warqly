@@ -25,14 +25,46 @@ export async function pdfThumbnail(bytes: ArrayBuffer, width = 160): Promise<str
   }
 }
 
+/** Renders every page (up to `max`) to a data URL, for the organizer and the page editors. */
+export async function pdfPageImages(bytes: ArrayBuffer, width = 180, max = 300): Promise<{ url: string; ratio: number }[]> {
+  const pdfjs = await import("pdfjs-dist");
+  pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes.slice(0)) }).promise;
+  const out: { url: string; ratio: number }[] = [];
+  for (let n = 1; n <= Math.min(doc.numPages, max); n++) {
+    const page = await doc.getPage(n);
+    const base = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: width / base.width });
+    const canvas = document.createElement("canvas");
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    await page.render({ canvasContext: canvas.getContext("2d")!, viewport }).promise;
+    out.push({ url: canvas.toDataURL("image/jpeg", 0.75), ratio: base.height / base.width });
+  }
+  await doc.destroy();
+  return out;
+}
+
+/** Any image file (JPG/PNG) → PNG bytes, since pdf-lib only needs one embed path. */
+export async function imageToPng(file: Blob): Promise<{ png: ArrayBuffer; ratio: number }> {
+  const bmp = await createImageBitmap(file);
+  const canvas = document.createElement("canvas");
+  canvas.width = bmp.width;
+  canvas.height = bmp.height;
+  canvas.getContext("2d")!.drawImage(bmp, 0, 0);
+  const blob: Blob = await new Promise((res) => canvas.toBlob((b) => res(b!), "image/png"));
+  return { png: await blob.arrayBuffer(), ratio: bmp.height / bmp.width };
+}
+
 /**
  * Draws watermark text onto a transparent canvas and returns PNG bytes.
  * The browser's text engine handles Arabic shaping and bidi, which pdf-lib's
  * standard fonts cannot do — so the PDF receives a ready-made image instead.
  */
-export async function textToPng(text: string, color = "#c0262d"): Promise<ArrayBuffer> {
+export async function textToPng(text: string, color = "#c0262d",
+  family = `"Segoe UI", Tahoma, "Noto Sans Arabic", Arial, sans-serif`, weight = "bold"): Promise<ArrayBuffer> {
   const fontSize = 160;
-  const font = `bold ${fontSize}px "Segoe UI", Tahoma, "Noto Sans Arabic", Arial, sans-serif`;
+  const font = `${weight} ${fontSize}px ${family}`;
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d")!;
   ctx.font = font;
@@ -56,6 +88,7 @@ export function downloadBytes(bytes: Uint8Array, name: string) {
     : name.endsWith(".docx") ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     : name.endsWith(".xlsx") ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     : name.endsWith(".jpg") ? "image/jpeg"
+    : name.endsWith(".pptx") ? "application/vnd.openxmlformats-officedocument.presentationml.presentation"
     : "application/pdf";
   const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type }));
   const a = document.createElement("a");

@@ -10,6 +10,8 @@ const ARABIC_DIGITS = "٠١٢٣٤٥٦٧٨٩";
 
 function normalize(input: string): string {
   return input
+    .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "") // direction marks pasted from Arabic text
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))) // Persian/Urdu digits
     .replace(/[٠-٩]/g, (d) => String(ARABIC_DIGITS.indexOf(d)))
     .replace(/[،؛]/g, ",")
     .replace(/[–—]/g, "-")

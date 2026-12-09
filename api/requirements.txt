@@ -7,3 +7,4 @@ pikepdf==10.18.0  # 10.x ships abi3 wheels that also install on new Python versi
 pymupdf==1.28.2   # PDF text/geometry for PDF→Word and page rendering for OCR
 python-docx==1.2.0
 openpyxl==3.1.5     # PDF→Excel
+python-pptx==1.0.2  # PDF→PowerPoint

@@ -29,6 +29,11 @@ export interface UiOptions {
   ocrLang: "ara" | "eng" | "ara+eng";
   ocrMode: "auto" | "off";
   dpi: 96 | 150 | 300;
+  crop: { top: number; bottom: number; left: number; right: number };
+  redactWords: string;
+  redactEmails: boolean;
+  redactPhones: boolean;
+  redactIds: boolean;
 }
 
 export const defaultOptions = (locale: Locale): UiOptions => ({
@@ -50,6 +55,11 @@ export const defaultOptions = (locale: Locale): UiOptions => ({
   ocrLang: "ara+eng",
   ocrMode: "auto",
   dpi: 150,
+  crop: { top: 10, bottom: 10, left: 10, right: 10 },
+  redactWords: "",
+  redactEmails: false,
+  redactPhones: false,
+  redactIds: false,
 });
 
 export async function toProcessorOptions(slug: ToolSlug, o: UiOptions): Promise<unknown> {
@@ -67,6 +77,8 @@ export async function toProcessorOptions(slug: ToolSlug, o: UiOptions): Promise<
     case "ocr-pdf": return { lang: o.ocrLang };
     case "pdf-to-word": return { ocr: o.ocrMode, lang: o.ocrLang };
     case "pdf-to-jpg": return { dpi: o.dpi };
+    case "crop-pdf": return o.crop;
+    case "redact-pdf": return { words: o.redactWords, emails: o.redactEmails, phones: o.redactPhones, ids: o.redactIds };
     default: return {};
   }
 }
@@ -76,6 +88,7 @@ export function optionsReady(slug: ToolSlug, o: UiOptions): boolean {
   if (slug === "split-pdf" && o.splitMode === "ranges") return o.ranges.trim() !== "";
   if (slug === "remove-pages" || slug === "extract-pages") return o.pages.trim() !== "";
   if (slug === "watermark") return o.wmText.trim() !== "";
+  if (slug === "redact-pdf") return o.redactWords.trim() !== "" || o.redactEmails || o.redactPhones || o.redactIds;
   if (slug === "protect-pdf") return o.password.length >= 4 && o.password === o.confirm;
   return true;
 }
@@ -98,6 +111,9 @@ const labels = {
     ocrHelp: "تُترك الصفحات التي فيها نص حقيقي كما هي، ويُستخرج النص من الصفحات المصوّرة فقط.",
     dpi: "دقة الصور", dpiLow: "للشاشة", dpiMid: "عادية", dpiHigh: "للطباعة",
     extractHelp: "أرقام الصفحات المراد نسخها، مثال: 1, 3-5",
+    cropHelp: "بالمليمتر، وتُطبَّق على كل الصفحات.", top: "أعلى", bottom: "أسفل",
+    words: "كلمات أو عبارات", wordsHelp: "واحدة في كل سطر أو بينها فواصل.", alsoFind: "واحذف أيضاً كل:",
+    emails: "عناوين البريد الإلكتروني", phones: "أرقام الجوال والهاتف", ids: "أرقام الهوية والإقامة",
   },
   en: {
     mode: "Split mode", byRange: "By ranges", each: "Every page", ranges: "Ranges",
@@ -114,6 +130,9 @@ const labels = {
     ocrHelp: "Pages with real text are kept as they are; only image pages are recognized.",
     dpi: "Image resolution", dpiLow: "Screen", dpiMid: "Standard", dpiHigh: "Print",
     extractHelp: "Pages to copy, e.g. 1, 3-5",
+    cropHelp: "In millimetres, applied to every page.", top: "Top", bottom: "Bottom",
+    words: "Words or phrases", wordsHelp: "One per line or separated by commas.", alsoFind: "Also remove every:",
+    emails: "Email address", phones: "Phone number", ids: "National ID / iqama number",
   },
 };
 
@@ -241,6 +260,37 @@ export function ToolOptions({ slug, value, onChange, locale, t }: {
             <input type="checkbox" checked={value.diagonal} onChange={(e) => set("diagonal", e.target.checked)} className="accent-[#0F6B55]" />
             {L.diagonal}
           </label>
+        </div>
+      );
+    case "crop-pdf":
+      return (
+        <Field label={L.margin} help={L.cropHelp}>
+          <div className="grid grid-cols-2 gap-3">
+            {(["top", "bottom", "right", "left"] as const).map((side) => (
+              <label key={side} className="text-xs text-muted">
+                {L[side]}
+                <input type="number" min={0} max={100} dir="ltr" className={input} value={value.crop[side]}
+                  onChange={(e) => set("crop", { ...value.crop, [side]: Math.max(0, Number(e.target.value) || 0) })} />
+              </label>
+            ))}
+          </div>
+        </Field>
+      );
+    case "redact-pdf":
+      return (
+        <div className="space-y-4">
+          <Field label={L.words} help={L.wordsHelp}>
+            <textarea rows={3} dir="auto" className={input} value={value.redactWords} onChange={(e) => set("redactWords", e.target.value)} />
+          </Field>
+          <fieldset className="space-y-2 text-sm">
+            <legend className="mb-1 font-semibold text-ink-soft">{L.alsoFind}</legend>
+            {(["redactEmails", "redactPhones", "redactIds"] as const).map((k, i) => (
+              <label key={k} className="flex items-center gap-2">
+                <input type="checkbox" checked={value[k]} onChange={(e) => set(k, e.target.checked)} className="accent-[#0F6B55]" />
+                {[L.emails, L.phones, L.ids][i]}
+              </label>
+            ))}
+          </fieldset>
         </div>
       );
     case "compress-pdf":

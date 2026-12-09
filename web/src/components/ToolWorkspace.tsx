@@ -13,6 +13,9 @@ import { isDesktop } from "@/lib/runtime";
 import { countPagesInWorker, runInWorker, ToolError } from "@/lib/pdf/client";
 import { downloadBytes, formatSize, pdfThumbnail, setHandoff, takeHandoff } from "@/lib/pdf/browser";
 import { extensionsOf, getTool, type Tool } from "@/lib/tools";
+import { FormFields } from "./FormFields";
+import { PageOrganizer } from "./PageOrganizer";
+import { PageStamper } from "./PageStamper";
 import { ToolIcon } from "./ToolIcon";
 import { defaultOptions, optionsReady, toProcessorOptions, ToolOptions, type UiOptions } from "./ToolOptions";
 
@@ -42,6 +45,9 @@ const isImage = (f: File) => /^image\/(jpeg|png)$/.test(f.type) || /\.(jpe?g|png
 
 export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale; t: Dict }) {
   const [items, setItems] = useState<Item[]>([]);
+  // Interactive tools (organize, sign, edit, forms) build their processor options directly.
+  const [editorOpts, setEditorOpts] = useState<unknown>(null);
+  const editor = ["organize-pdf", "sign-pdf", "edit-pdf", "fill-form"].includes(tool.slug);
   const [options, setOptions] = useState<UiOptions>(() => defaultOptions(locale));
   const [stage, setStage] = useState<Stage>({ kind: "edit" });
   const [dragging, setDragging] = useState(false);
@@ -103,7 +109,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
     setStage({ kind: "processing" });
     setDeleted(false);
     try {
-      const opts = await toProcessorOptions(tool.slug, options);
+      const opts = editor ? editorOpts : await toProcessorOptions(tool.slug, options);
       const inputSize = items.reduce((sum, it) => sum + it.file.size, 0);
       let output: Result;
       if (tool.runsOn === "server") {
@@ -121,6 +127,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
 
   const reset = () => {
     setItems([]);
+    setEditorOpts(null);
     setStage({ kind: "edit" });
     setNotice(null);
   };
@@ -228,7 +235,10 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
   // ------------------------------------------------------ editing state --
   const busy = stage.kind === "processing";
   const enough = items.length >= tool.minFiles;
-  const ready = enough && optionsReady(tool.slug, options) && !busy;
+  const editorReady = !editor || (editorOpts !== null
+    && !("stamps" in (editorOpts as object) && (editorOpts as { stamps: unknown[] }).stamps.length === 0)
+    && !("pages" in (editorOpts as object) && (editorOpts as { pages: unknown[] }).pages.length === 0));
+  const ready = enough && optionsReady(tool.slug, options) && editorReady && !busy;
   const uploadPercent = stage.kind === "processing" && stage.progress?.phase === "uploading" ? stage.progress.percent : null;
   const iconBtn = "grid h-7 w-7 place-items-center rounded hover:bg-sheet";
   const arrow = (d: string) => (
@@ -238,9 +248,14 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
   );
 
   return (
-    <section {...dropHandlers} className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[1fr_340px]">
+    <section {...(editor ? {} : dropHandlers)} className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[1fr_340px]">
       {picker}
       <div className={`rounded-[10px] p-1 transition-shadow ${dragging ? "ring-2 ring-marker" : ""}`}>
+        {editor ? (
+          tool.slug === "organize-pdf" ? <PageOrganizer bytes={items[0].bytes} onChange={setEditorOpts} t={t} />
+          : tool.slug === "fill-form" ? <FormFields bytes={items[0].bytes} onChange={setEditorOpts} t={t} />
+          : <PageStamper bytes={items[0].bytes} mode={tool.slug === "sign-pdf" ? "sign" : "edit"} locale={locale} onChange={setEditorOpts} t={t} />
+        ) : (
         <ul className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4">
           {items.map((it, i) => (
             <li key={it.id}>
@@ -290,11 +305,12 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
             </li>
           )}
         </ul>
+        )}
         {notice && <p className="mt-4 text-sm text-danger">{notice}</p>}
       </div>
 
       <aside className="sheet flex flex-col p-6 lg:sticky lg:top-6 lg:self-start">
-        {["merge-pdf", "office-to-pdf", "pdf-to-excel", "repair-pdf"].includes(tool.slug) ? (
+        {(editor || ["merge-pdf", "office-to-pdf", "pdf-to-excel", "repair-pdf", "compare-pdf", "pdf-to-pptx", "pdf-to-pdfa", "html-to-pdf"].includes(tool.slug)) ? (
           <p className="leading-relaxed text-ink-soft">{tool.multiple ? t.orderHint : text.desc}</p>
         ) : (
           <>
