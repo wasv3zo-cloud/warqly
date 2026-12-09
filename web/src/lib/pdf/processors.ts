@@ -1,0 +1,264 @@
+/**
+ * PDF processors — pure functions with no DOM or React dependency.
+ *
+ * Each processor takes the input files as bytes plus its own options and
+ * returns one or more output files. They run inside a Web Worker
+ * (see `workers/pdf.worker.ts`) so heavy files never freeze the page, and
+ * being pure makes them trivial to unit-test in Node.
+ */
+import { degrees, PDFDocument, rgb, StandardFonts } from "pdf-lib";
+import { parsePageSet, parseRangeGroups } from "./ranges";
+
+export interface InputFile {
+  name: string;
+  type: string;
+  bytes: ArrayBuffer;
+}
+
+export interface OutputFile {
+  name: string;
+  bytes: Uint8Array;
+}
+
+/** Thrown for problems the user can fix; `code` maps to a translated message. */
+export class UserError extends Error {
+  constructor(public code: "needMore" | "invalidRanges" | "encrypted" | "wrongType") {
+    super(code);
+  }
+}
+
+// ---------------------------------------------------------------- options --
+
+export interface SplitOptions { mode: "ranges" | "each"; ranges: string }
+export interface RemoveOptions { pages: string }
+export interface RotateOptions { angle: 90 | 180 | 270 }
+export interface ImagesOptions { pageSize: "fit" | "a4"; margin: number }
+export interface NumbersOptions {
+  position: "bottom-center" | "bottom-left" | "bottom-right";
+  start: number;
+  format: "n" | "n-of-total";
+}
+export interface WatermarkOptions {
+  /** Text pre-rendered to a transparent PNG on the main thread (canvas shapes Arabic correctly). */
+  png: ArrayBuffer;
+  opacity: number;
+  diagonal: boolean;
+}
+
+export type ToolOptions = {
+  "merge-pdf": Record<string, never>;
+  "split-pdf": SplitOptions;
+  "remove-pages": RemoveOptions;
+  "extract-pages": RemoveOptions;
+  "rotate-pdf": RotateOptions;
+  "jpg-to-pdf": ImagesOptions;
+  "page-numbers": NumbersOptions;
+  watermark: WatermarkOptions;
+};
+
+// ---------------------------------------------------------------- helpers --
+
+const baseName = (name: string) => name.replace(/\.[^.]+$/, "");
+
+async function load(file: InputFile): Promise<PDFDocument> {
+  try {
+    return await PDFDocument.load(file.bytes);
+  } catch (err) {
+    if (String(err).toLowerCase().includes("encrypt")) throw new UserError("encrypted");
+    throw new UserError("wrongType");
+  }
+}
+
+async function copyPages(src: PDFDocument, indexes: number[]): Promise<Uint8Array> {
+  const out = await PDFDocument.create();
+  const pages = await out.copyPages(src, indexes);
+  pages.forEach((p) => out.addPage(p));
+  return out.save();
+}
+
+// ------------------------------------------------------------- processors --
+
+async function merge(files: InputFile[]): Promise<OutputFile[]> {
+  if (files.length < 2) throw new UserError("needMore");
+  const out = await PDFDocument.create();
+  for (const file of files) {
+    const src = await load(file);
+    const pages = await out.copyPages(src, src.getPageIndices());
+    pages.forEach((p) => out.addPage(p));
+  }
+  return [{ name: "merged.pdf", bytes: await out.save() }];
+}
+
+async function split([file]: InputFile[], opts: SplitOptions): Promise<OutputFile[]> {
+  const src = await load(file);
+  const count = src.getPageCount();
+  const stem = baseName(file.name);
+
+  let groups: number[][];
+  if (opts.mode === "each") {
+    groups = src.getPageIndices().map((i) => [i]);
+  } else {
+    try {
+      groups = parseRangeGroups(opts.ranges, count);
+    } catch {
+      throw new UserError("invalidRanges");
+    }
+  }
+
+  const outputs: OutputFile[] = [];
+  for (const group of groups) {
+    const first = group[0] + 1;
+    const last = group[group.length - 1] + 1;
+    const label = first === last ? `${first}` : `${first}-${last}`;
+    outputs.push({ name: `${stem}_${label}.pdf`, bytes: await copyPages(src, group) });
+  }
+  return outputs;
+}
+
+async function removePages([file]: InputFile[], opts: RemoveOptions): Promise<OutputFile[]> {
+  const src = await load(file);
+  let toRemove: number[];
+  try {
+    toRemove = parsePageSet(opts.pages, src.getPageCount());
+  } catch {
+    throw new UserError("invalidRanges");
+  }
+  const keep = src.getPageIndices().filter((i) => !toRemove.includes(i));
+  if (keep.length === 0) throw new UserError("invalidRanges"); // cannot delete every page
+  return [{ name: `${baseName(file.name)}_edited.pdf`, bytes: await copyPages(src, keep) }];
+}
+
+async function extractPages([file]: InputFile[], opts: RemoveOptions): Promise<OutputFile[]> {
+  const src = await load(file);
+  let pages: number[];
+  try {
+    pages = parsePageSet(opts.pages, src.getPageCount());
+  } catch {
+    throw new UserError("invalidRanges");
+  }
+  return [{ name: `${baseName(file.name)}_extracted.pdf`, bytes: await copyPages(src, pages) }];
+}
+
+async function rotate(files: InputFile[], opts: RotateOptions): Promise<OutputFile[]> {
+  const outputs: OutputFile[] = [];
+  for (const file of files) {
+    const doc = await load(file);
+    for (const page of doc.getPages()) {
+      // Add to the existing rotation instead of overwriting it.
+      page.setRotation(degrees((page.getRotation().angle + opts.angle) % 360));
+    }
+    outputs.push({ name: `${baseName(file.name)}_rotated.pdf`, bytes: await doc.save() });
+  }
+  return outputs;
+}
+
+const A4: [number, number] = [595.28, 841.89];
+
+async function imagesToPdf(files: InputFile[], opts: ImagesOptions): Promise<OutputFile[]> {
+  const doc = await PDFDocument.create();
+  for (const file of files) {
+    const isPng = file.type === "image/png" || file.name.toLowerCase().endsWith(".png");
+    let image;
+    try {
+      image = isPng ? await doc.embedPng(file.bytes) : await doc.embedJpg(file.bytes);
+    } catch {
+      throw new UserError("wrongType");
+    }
+
+    const m = opts.margin;
+    if (opts.pageSize === "fit") {
+      const page = doc.addPage([image.width + m * 2, image.height + m * 2]);
+      page.drawImage(image, { x: m, y: m, width: image.width, height: image.height });
+    } else {
+      // Landscape images get a landscape A4 page.
+      const [w, h] = image.width > image.height ? [A4[1], A4[0]] : A4;
+      const page = doc.addPage([w, h]);
+      const scale = Math.min((w - m * 2) / image.width, (h - m * 2) / image.height, 1);
+      const dw = image.width * scale;
+      const dh = image.height * scale;
+      page.drawImage(image, { x: (w - dw) / 2, y: (h - dh) / 2, width: dw, height: dh });
+    }
+  }
+  return [{ name: "images.pdf", bytes: await doc.save() }];
+}
+
+async function pageNumbers([file]: InputFile[], opts: NumbersOptions): Promise<OutputFile[]> {
+  const doc = await load(file);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const pages = doc.getPages();
+  const total = pages.length + opts.start - 1;
+  const size = 11;
+
+  pages.forEach((page, i) => {
+    const n = i + opts.start;
+    const label = opts.format === "n" ? `${n}` : `${n} / ${total}`;
+    const textWidth = font.widthOfTextAtSize(label, size);
+    const { width } = page.getSize();
+    const margin = 28;
+    const x =
+      opts.position === "bottom-left" ? margin
+      : opts.position === "bottom-right" ? width - margin - textWidth
+      : (width - textWidth) / 2;
+    page.drawText(label, { x, y: margin, size, font, color: rgb(0.2, 0.2, 0.2) });
+  });
+
+  return [{ name: `${baseName(file.name)}_numbered.pdf`, bytes: await doc.save() }];
+}
+
+async function watermark([file]: InputFile[], opts: WatermarkOptions): Promise<OutputFile[]> {
+  const doc = await load(file);
+  const image = await doc.embedPng(opts.png);
+
+  for (const page of doc.getPages()) {
+    const { width, height } = page.getSize();
+    // Scale the stamp to ~70% of the page width, keeping its aspect ratio.
+    const w = width * 0.7;
+    const h = (image.height / image.width) * w;
+    const angle = opts.diagonal ? Math.atan2(height, width) : 0;
+
+    // pdf-lib rotates around the image's bottom-left corner, so offset the
+    // origin to keep the rotated stamp centered on the page.
+    const cx = width / 2;
+    const cy = height / 2;
+    const x = cx - (w / 2) * Math.cos(angle) + (h / 2) * Math.sin(angle);
+    const y = cy - (w / 2) * Math.sin(angle) - (h / 2) * Math.cos(angle);
+
+    page.drawImage(image, {
+      x, y, width: w, height: h,
+      rotate: degrees((angle * 180) / Math.PI),
+      opacity: opts.opacity,
+    });
+  }
+  return [{ name: `${baseName(file.name)}_watermarked.pdf`, bytes: await doc.save() }];
+}
+
+// --------------------------------------------------------------- dispatch --
+
+/** Tools that run in the browser; server tools are handled by the API instead. */
+export type ClientSlug = keyof ToolOptions;
+
+type Processor<S extends ClientSlug> = (files: InputFile[], opts: ToolOptions[S]) => Promise<OutputFile[]>;
+
+const processors: { [S in ClientSlug]: Processor<S> } = {
+  "merge-pdf": merge,
+  "split-pdf": split,
+  "remove-pages": removePages,
+  "extract-pages": extractPages,
+  "rotate-pdf": rotate,
+  "jpg-to-pdf": imagesToPdf,
+  "page-numbers": pageNumbers,
+  watermark,
+};
+
+export function runTool<S extends ClientSlug>(slug: S, files: InputFile[], opts: ToolOptions[S]) {
+  return processors[slug](files, opts);
+}
+
+/** Page count, used for the file cards. Returns null for non-PDFs or unreadable files. */
+export async function countPages(bytes: ArrayBuffer): Promise<number | null> {
+  try {
+    return (await PDFDocument.load(bytes, { ignoreEncryption: true })).getPageCount();
+  } catch {
+    return null;
+  }
+}

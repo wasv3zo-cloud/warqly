@@ -1,0 +1,283 @@
+/**
+ * Tool registry — the single source of truth for every tool on the site.
+ *
+ * The home grid, each tool page, its SEO metadata, the accepted file types and
+ * the "next step" suggestions are all derived from this list. Adding a tool
+ * means adding an entry here plus a processor in `lib/pdf/processors.ts`.
+ */
+import type { Locale } from "./i18n";
+
+export type Category = "organize" | "optimize" | "convert" | "edit" | "security";
+
+export type ToolSlug =
+  | "merge-pdf"
+  | "split-pdf"
+  | "remove-pages"
+  | "extract-pages"
+  | "rotate-pdf"
+  | "jpg-to-pdf"
+  | "page-numbers"
+  | "watermark"
+  | "compress-pdf"
+  | "office-to-pdf"
+  | "protect-pdf"
+  | "unlock-pdf"
+  | "ocr-pdf"
+  | "pdf-to-word"
+  | "pdf-to-jpg"
+  | "pdf-to-excel"
+  | "repair-pdf";
+
+interface ToolText {
+  name: string;
+  desc: string;
+  action: string; // label of the main button, named after the verb
+}
+
+export interface Tool {
+  slug: ToolSlug;
+  category: Category;
+  accept: string; // value for <input accept>
+  multiple: boolean; // accepts several files
+  minFiles: number;
+  runsOn: "client" | "server"; // server tools go through the API (see lib/api.ts)
+  next: ToolSlug[]; // suggested follow-up tools on the result screen
+  text: Record<Locale, ToolText>;
+}
+
+const PDF = "application/pdf,.pdf";
+const IMAGES = "image/jpeg,image/png,.jpg,.jpeg,.png";
+const OFFICE = ".doc,.docx,.odt,.rtf,.ppt,.pptx,.odp,.xls,.xlsx,.ods";
+
+export const tools: Tool[] = [
+  {
+    slug: "merge-pdf",
+    category: "organize",
+    accept: PDF,
+    multiple: true,
+    minFiles: 2,
+    runsOn: "client",
+    next: ["page-numbers", "watermark", "split-pdf"],
+    text: {
+      ar: { name: "دمج PDF", desc: "اجمع عدة ملفات PDF في ملف واحد بالترتيب الذي تختاره.", action: "دمج الملفات" },
+      en: { name: "Merge PDF", desc: "Combine several PDFs into one, in the order you choose.", action: "Merge files" },
+    },
+  },
+  {
+    slug: "split-pdf",
+    category: "organize",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "client",
+    next: ["merge-pdf", "rotate-pdf"],
+    text: {
+      ar: { name: "تقسيم PDF", desc: "استخرج نطاقات من الصفحات أو افصل كل صفحة في ملف مستقل.", action: "تقسيم الملف" },
+      en: { name: "Split PDF", desc: "Extract page ranges or save every page as its own file.", action: "Split file" },
+    },
+  },
+  {
+    slug: "remove-pages",
+    category: "organize",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "client",
+    next: ["page-numbers", "merge-pdf"],
+    text: {
+      ar: { name: "حذف الصفحات", desc: "احذف الصفحات التي لا تحتاجها من ملفك.", action: "حذف الصفحات" },
+      en: { name: "Remove pages", desc: "Delete the pages you don't need from your file.", action: "Remove pages" },
+    },
+  },
+  {
+    slug: "extract-pages",
+    category: "organize",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "client",
+    next: ["merge-pdf", "page-numbers"],
+    text: {
+      ar: { name: "استخراج الصفحات", desc: "انسخ الصفحات التي تختارها إلى ملف PDF جديد.", action: "استخراج الصفحات" },
+      en: { name: "Extract pages", desc: "Copy the pages you choose into a new PDF.", action: "Extract pages" },
+    },
+  },
+  {
+    slug: "rotate-pdf",
+    category: "edit",
+    accept: PDF,
+    multiple: true,
+    minFiles: 1,
+    runsOn: "client",
+    next: ["merge-pdf", "page-numbers"],
+    text: {
+      ar: { name: "تدوير PDF", desc: "دوّر صفحات ملفاتك بالزاوية التي تريدها.", action: "تدوير الصفحات" },
+      en: { name: "Rotate PDF", desc: "Rotate the pages of your files by any right angle.", action: "Rotate pages" },
+    },
+  },
+  {
+    slug: "jpg-to-pdf",
+    category: "convert",
+    accept: IMAGES,
+    multiple: true,
+    minFiles: 1,
+    runsOn: "client",
+    next: ["merge-pdf", "page-numbers"],
+    text: {
+      ar: { name: "صور إلى PDF", desc: "حوّل صور JPG وPNG إلى ملف PDF واحد.", action: "تحويل إلى PDF" },
+      en: { name: "Images to PDF", desc: "Turn JPG and PNG images into a single PDF.", action: "Convert to PDF" },
+    },
+  },
+  {
+    slug: "page-numbers",
+    category: "edit",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "client",
+    next: ["watermark", "merge-pdf"],
+    text: {
+      ar: { name: "ترقيم الصفحات", desc: "أضف أرقام الصفحات بالموضع والبداية التي تحددها.", action: "إضافة الترقيم" },
+      en: { name: "Page numbers", desc: "Add page numbers with your choice of position and start.", action: "Add numbers" },
+    },
+  },
+  {
+    slug: "watermark",
+    category: "edit",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "client",
+    next: ["page-numbers", "merge-pdf"],
+    text: {
+      ar: { name: "علامة مائية", desc: "اطبع نصاً شفافاً فوق صفحاتك، بالعربية أو الإنجليزية.", action: "إضافة العلامة" },
+      en: { name: "Watermark", desc: "Stamp translucent text over your pages, in any language.", action: "Add watermark" },
+    },
+  },
+  {
+    slug: "compress-pdf",
+    category: "optimize",
+    accept: PDF,
+    multiple: true,
+    minFiles: 1,
+    runsOn: "server",
+    next: ["merge-pdf", "protect-pdf"],
+    text: {
+      ar: { name: "ضغط PDF", desc: "قلّل حجم الملف مع الحفاظ على جودة مناسبة للقراءة والمشاركة.", action: "ضغط الملف" },
+      en: { name: "Compress PDF", desc: "Shrink your file while keeping it sharp enough to read and share.", action: "Compress" },
+    },
+  },
+  {
+    slug: "office-to-pdf",
+    category: "convert",
+    accept: OFFICE,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "server",
+    next: ["merge-pdf", "compress-pdf", "protect-pdf"],
+    text: {
+      ar: { name: "Office إلى PDF", desc: "حوّل ملفات Word وPowerPoint وExcel إلى PDF.", action: "تحويل إلى PDF" },
+      en: { name: "Office to PDF", desc: "Convert Word, PowerPoint and Excel files to PDF.", action: "Convert to PDF" },
+    },
+  },
+  {
+    slug: "protect-pdf",
+    category: "security",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "server",
+    next: [],
+    text: {
+      ar: { name: "حماية PDF", desc: "أضف كلمة مرور بتشفير AES-256 تمنع فتح الملف دونها.", action: "حماية الملف" },
+      en: { name: "Protect PDF", desc: "Add a password with AES-256 encryption.", action: "Protect" },
+    },
+  },
+  {
+    slug: "unlock-pdf",
+    category: "security",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "server",
+    next: ["merge-pdf", "compress-pdf", "split-pdf"],
+    text: {
+      ar: { name: "فك قفل PDF", desc: "أزل كلمة المرور من ملف تعرف كلمة مروره.", action: "فك القفل" },
+      en: { name: "Unlock PDF", desc: "Remove the password from a file you can open.", action: "Unlock" },
+    },
+  },
+  {
+    slug: "pdf-to-word",
+    category: "convert",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "server",
+    next: [],
+    text: {
+      ar: { name: "PDF إلى Word", desc: "حوّل PDF إلى ملف Word قابل للتعديل، مع الحفاظ على اتجاه النص العربي والجداول.", action: "تحويل إلى Word" },
+      en: { name: "PDF to Word", desc: "Turn a PDF into an editable Word file, keeping Arabic right-to-left text and tables.", action: "Convert to Word" },
+    },
+  },
+  {
+    slug: "ocr-pdf",
+    category: "optimize",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "server",
+    next: ["pdf-to-word", "compress-pdf"],
+    text: {
+      ar: { name: "التعرف الضوئي (OCR)", desc: "اجعل الملفات الممسوحة ضوئياً قابلة للبحث والنسخ، بالعربية والإنجليزية.", action: "التعرف على النص" },
+      en: { name: "OCR PDF", desc: "Make scanned PDFs searchable and copyable, in Arabic and English.", action: "Recognize text" },
+    },
+  },
+  {
+    slug: "pdf-to-jpg",
+    category: "convert",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "server",
+    next: [],
+    text: {
+      ar: { name: "PDF إلى JPG", desc: "حوّل كل صفحة إلى صورة JPG بالدقة التي تختارها.", action: "تحويل إلى صور" },
+      en: { name: "PDF to JPG", desc: "Turn every page into a JPG image at the resolution you choose.", action: "Convert to JPG" },
+    },
+  },
+  {
+    slug: "pdf-to-excel",
+    category: "convert",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "server",
+    next: [],
+    text: {
+      ar: { name: "PDF إلى Excel", desc: "انقل جداول ملفك إلى Excel، والأرقام أرقامٌ يمكن جمعها.", action: "تحويل إلى Excel" },
+      en: { name: "PDF to Excel", desc: "Move your file's tables into Excel, with numbers you can sum.", action: "Convert to Excel" },
+    },
+  },
+  {
+    slug: "repair-pdf",
+    category: "optimize",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "server",
+    next: ["compress-pdf", "merge-pdf"],
+    text: {
+      ar: { name: "إصلاح PDF", desc: "أعد بناء ملف تالف لا يفتح أو يفتح ناقصاً.", action: "إصلاح الملف" },
+      en: { name: "Repair PDF", desc: "Rebuild a damaged file that won't open or opens incomplete.", action: "Repair" },
+    },
+  },
+];
+
+/** Lower-case extensions accepted by a tool, derived from its `accept` string. */
+export function extensionsOf(tool: Tool): string[] {
+  return tool.accept.split(",").filter((x) => x.startsWith(".")).map((x) => x.toLowerCase());
+}
+
+export function getTool(slug: string): Tool | undefined {
+  return tools.find((t) => t.slug === slug);
+}

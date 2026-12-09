@@ -1,0 +1,43 @@
+{
+  "name": "waraqa-desktop",
+  "productName": "Waraqa",
+  "version": "1.3.0",
+  "description": "ورقة — أدوات PDF تعمل على جهازك دون إنترنت",
+  "author": "Turki Al-Mutairi",
+  "license": "AGPL-3.0-or-later",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "45.0.0",
+    "electron-builder": "26.0.12"
+  },
+  "build": {
+    "appId": "com.waraqa.desktop",
+    "productName": "Waraqa",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["src/**/*", "package.json"],
+    "extraResources": [
+      { "from": "../web/out", "to": "web" },
+      { "from": "../api/dist/waraqa-api", "to": "api" },
+      { "from": "vendor", "to": "bin", "filter": ["**/*"] }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico",
+      "artifactName": "Waraqa-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "ورقة - Waraqa",
+      "installerLanguages": ["ar_SA", "en_US"],
+      "language": "1025"
+    }
+  }
+}

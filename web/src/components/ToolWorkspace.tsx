@@ -1,0 +1,322 @@
+"use client";
+/**
+ * The shared tool page body: drop zone → file list + options → processing → result.
+ *
+ * Every tool uses this one component; what differs per tool comes from the
+ * registry entry (`Tool`) and the options form.
+ */
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Dict, Locale } from "@/lib/i18n";
+import { deleteServerTask, runServerTool, type Progress } from "@/lib/api";
+import { isDesktop } from "@/lib/runtime";
+import { countPagesInWorker, runInWorker, ToolError } from "@/lib/pdf/client";
+import { downloadBytes, formatSize, pdfThumbnail, setHandoff, takeHandoff } from "@/lib/pdf/browser";
+import { extensionsOf, getTool, type Tool } from "@/lib/tools";
+import { ToolIcon } from "./ToolIcon";
+import { defaultOptions, optionsReady, toProcessorOptions, ToolOptions, type UiOptions } from "./ToolOptions";
+
+interface Item {
+  id: string;
+  file: File;
+  bytes: ArrayBuffer;
+  pages: number | null;
+  thumb: string | null;
+}
+
+interface Result {
+  name: string;
+  bytes: Uint8Array;
+  inputSize: number;
+  taskId?: string; // set for server tools, so the user can delete the server copy
+}
+
+type Stage =
+  | { kind: "edit" }
+  | { kind: "processing"; progress?: Progress }
+  | { kind: "done"; output: Result }
+  | { kind: "error"; code: string };
+
+const isPdf = (f: File) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf");
+const isImage = (f: File) => /^image\/(jpeg|png)$/.test(f.type) || /\.(jpe?g|png)$/i.test(f.name);
+
+export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale; t: Dict }) {
+  const [items, setItems] = useState<Item[]>([]);
+  const [options, setOptions] = useState<UiOptions>(() => defaultOptions(locale));
+  const [stage, setStage] = useState<Stage>({ kind: "edit" });
+  const [dragging, setDragging] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const text = tool.text[locale];
+
+  const [deleted, setDeleted] = useState(false);
+
+  const acceptsFile = useCallback(
+    (f: File) => extensionsOf(tool).some((ext) => f.name.toLowerCase().endsWith(ext)),
+    [tool],
+  );
+
+  /** Reads files, then fills in page counts and thumbnails as they become ready. */
+  const addFiles = useCallback(async (list: FileList | File[]) => {
+    const incoming = Array.from(list);
+    const valid = incoming.filter(acceptsFile);
+    setNotice(valid.length < incoming.length ? t.wrongType : null);
+    if (valid.length === 0) return;
+
+    const chosen = tool.multiple ? valid : valid.slice(0, 1);
+    const fresh: Item[] = await Promise.all(
+      chosen.map(async (file) => ({
+        id: crypto.randomUUID(), file, bytes: await file.arrayBuffer(), pages: null, thumb: null,
+      })),
+    );
+    setItems((prev) => (tool.multiple ? [...prev, ...fresh] : fresh));
+    setStage({ kind: "edit" });
+
+    for (const item of fresh) {
+      const update = (patch: Partial<Item>) =>
+        setItems((prev) => prev.map((it) => (it.id === item.id ? { ...it, ...patch } : it)));
+      if (isPdf(item.file)) {
+        countPagesInWorker(item.bytes).then((pages) => update({ pages }));
+        pdfThumbnail(item.bytes).then((thumb) => update({ thumb }));
+      } else if (isImage(item.file)) {
+        update({ thumb: URL.createObjectURL(item.file) });
+      } // Office documents keep the tool icon as their thumbnail.
+    }
+  }, [acceptsFile, t.wrongType, tool.multiple]);
+
+  // Pick up a result handed over from the previous tool.
+  useEffect(() => {
+    const handed = takeHandoff();
+    if (handed.length) addFiles(handed);
+  }, [addFiles]);
+
+  const move = (index: number, delta: number) =>
+    setItems((prev) => {
+      const next = [...prev];
+      const target = index + delta;
+      if (target < 0 || target >= next.length) return prev;
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+
+  const run = async () => {
+    setStage({ kind: "processing" });
+    setDeleted(false);
+    try {
+      const opts = await toProcessorOptions(tool.slug, options);
+      const inputSize = items.reduce((sum, it) => sum + it.file.size, 0);
+      let output: Result;
+      if (tool.runsOn === "server") {
+        output = await runServerTool(tool.slug, items.map((it) => it.file), opts,
+          (progress) => setStage({ kind: "processing", progress }));
+      } else {
+        const inputs = items.map((it) => ({ name: it.file.name, type: it.file.type, bytes: it.bytes }));
+        output = { ...(await runInWorker(tool.slug, inputs, opts, `${tool.slug}.zip`)), inputSize };
+      }
+      setStage({ kind: "done", output });
+    } catch (err) {
+      setStage({ kind: "error", code: err instanceof ToolError ? err.code : "unknown" });
+    }
+  };
+
+  const reset = () => {
+    setItems([]);
+    setStage({ kind: "edit" });
+    setNotice(null);
+  };
+
+  const errorMessages: Record<string, string> = {
+    needMore: t.needMore, invalidRanges: t.invalidRanges, encrypted: t.encrypted, wrongType: t.wrongType,
+    wrongPassword: t.wrongPassword, tooLarge: t.tooLarge, tooManyFiles: t.tooManyFiles, timeout: t.timeout,
+    convertFailed: t.convertFailed, toolUnavailable: t.toolUnavailable, serverDown: t.serverDown,
+    tooManyPages: t.tooManyPages, ocrLanguageMissing: t.ocrLanguageMissing, noText: t.noText,
+  };
+  const errorMessage = (code: string) =>
+    code === "toolUnavailable" && tool.slug === "office-to-pdf" && isDesktop()
+      ? t.needsLibreOffice
+      : errorMessages[code] ?? t.errorTitle;
+
+  const progressLabel = (p?: Progress) =>
+    !p ? t.processing
+    : p.phase === "uploading" ? `${t.uploading} ${p.percent}%`
+    : p.phase === "queued" ? t.queued
+    : t.processing;
+
+  // ------------------------------------------------------------- result --
+  if (stage.kind === "done") {
+    const { output } = stage;
+    const canHandOff = output.name.endsWith(".pdf");
+    const saved = output.inputSize > output.bytes.byteLength
+      ? Math.round((1 - output.bytes.byteLength / output.inputSize) * 100) : 0;
+    return (
+      <section className="sheet mx-auto max-w-2xl px-6 py-10 text-center sm:px-10" aria-live="polite">
+        <svg viewBox="0 0 48 48" className="mx-auto h-14 w-14 text-accent" fill="none" stroke="currentColor"
+          strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <circle cx="24" cy="24" r="20" />
+          <path d="M15 24.5l6 6 12-13" />
+        </svg>
+        <h2 className="mt-4 font-display text-3xl">{t.done}</h2>
+        <p className="mt-2 text-muted"><bdi>{output.name}</bdi> — <bdi dir="ltr">{formatSize(output.bytes.byteLength)}</bdi></p>
+        {tool.slug === "compress-pdf" && saved > 0 && (
+          <p className="mt-4 inline-block bg-marker-wash px-3 py-1 font-semibold">
+            {t.saved} {saved}%{" "}
+            <span className="ms-1 font-normal text-muted" dir="ltr">
+              ({formatSize(output.inputSize)} ← {formatSize(output.bytes.byteLength)})
+            </span>
+          </p>
+        )}
+        <div className="mt-8 flex flex-wrap justify-center gap-3">
+          <button onClick={() => downloadBytes(output.bytes, output.name)} className="btn-primary px-10 text-lg">{t.download}</button>
+          <button onClick={reset} className="btn-quiet">{t.startOver}</button>
+        </div>
+
+        {output.taskId && !isDesktop() && (
+          <p className="mt-5 text-sm">
+            {deleted
+              ? <span className="text-accent">{t.deleted}</span>
+              : <button onClick={() => deleteServerTask(output.taskId!).then(() => setDeleted(true)).catch(() => {})}
+                  className="text-muted underline underline-offset-4 hover:text-danger">{t.deleteNow}</button>}
+          </p>
+        )}
+
+        {canHandOff && tool.next.length > 0 && (
+          <div className="mt-10 border-t border-rule pt-6 text-start">
+            <h3 className="mb-2 font-display text-lg text-ink-soft">{t.nextTools}</h3>
+            <ul className="grid gap-1 sm:grid-cols-2">
+              {tool.next.map((slug) => (
+                <li key={slug}>
+                  <Link href={`/${locale}/${slug}`}
+                    onClick={() => setHandoff(new File([output.bytes as Uint8Array<ArrayBuffer>], output.name, { type: "application/pdf" }))}
+                    className="group flex items-center gap-3 rounded-[8px] px-2 py-2.5 hover:bg-paper">
+                    <ToolIcon slug={slug} className="h-5 w-5 shrink-0 text-accent" />
+                    <span className="marker">{getTool(slug)!.text[locale].name}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  // -------------------------------------------------------- empty state --
+  const picker = (
+    <input ref={inputRef} type="file" hidden accept={tool.accept} multiple={tool.multiple}
+      onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
+  );
+
+  const dropHandlers = {
+    onDragOver: (e: React.DragEvent) => { e.preventDefault(); setDragging(true); },
+    onDragLeave: () => setDragging(false),
+    onDrop: (e: React.DragEvent) => { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); },
+  };
+
+  if (items.length === 0) {
+    return (
+      <section {...dropHandlers}
+        className={`sheet mx-auto flex max-w-2xl flex-col items-center px-6 py-14 text-center transition-shadow ${dragging ? "shadow-lift ring-2 ring-marker" : ""}`}>
+        {picker}
+        <ToolIcon slug={tool.slug} className="h-14 w-14 text-accent" />
+        <button onClick={() => inputRef.current?.click()} className="btn-primary mt-6 px-10 text-lg">{t.choose}</button>
+        <p className="mt-3 text-muted">{t.dropOr} {t.dropTitle}</p>
+        {notice && <p className="mt-4 text-sm text-danger">{notice}</p>}
+      </section>
+    );
+  }
+
+  // ------------------------------------------------------ editing state --
+  const busy = stage.kind === "processing";
+  const enough = items.length >= tool.minFiles;
+  const ready = enough && optionsReady(tool.slug, options) && !busy;
+  const uploadPercent = stage.kind === "processing" && stage.progress?.phase === "uploading" ? stage.progress.percent : null;
+  const iconBtn = "grid h-7 w-7 place-items-center rounded hover:bg-sheet";
+  const arrow = (d: string) => (
+    <svg viewBox="0 0 16 16" className="h-4 w-4 rtl:rotate-180" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden>
+      <path d={d} />
+    </svg>
+  );
+
+  return (
+    <section {...dropHandlers} className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[1fr_340px]">
+      {picker}
+      <div className={`rounded-[10px] p-1 transition-shadow ${dragging ? "ring-2 ring-marker" : ""}`}>
+        <ul className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4">
+          {items.map((it, i) => (
+            <li key={it.id}>
+              <div className="sheet relative flex aspect-[3/4] items-center justify-center overflow-hidden p-2">
+                {it.thumb
+                  // eslint-disable-next-line @next/next/no-img-element
+                  ? <img src={it.thumb} alt="" className="max-h-full max-w-full object-contain" />
+                  : <ToolIcon slug={tool.slug} className="h-10 w-10 text-rule" />}
+                {tool.multiple && items.length > 1 && (
+                  <span className="absolute start-2 top-2 grid h-6 min-w-6 place-items-center rounded-full bg-ink px-1.5 text-xs font-semibold text-white">{i + 1}</span>
+                )}
+              </div>
+              <p className="mt-2 truncate text-sm font-medium" dir="auto" title={it.file.name}>{it.file.name}</p>
+              <div className="mt-1 flex items-center justify-between gap-2 text-xs text-muted">
+                <span>
+                  <bdi dir="ltr">{formatSize(it.file.size)}</bdi>
+                  {it.pages != null && <> — {it.pages} {t.pages}</>}
+                </span>
+                <span className="flex items-center">
+                  {tool.multiple && items.length > 1 && (
+                    <>
+                      <button aria-label={t.moveUp} onClick={() => move(i, -1)} disabled={i === 0}
+                        className={`${iconBtn} disabled:opacity-30`}>{arrow("M10 3.5L5.5 8l4.5 4.5")}</button>
+                      <button aria-label={t.moveDown} onClick={() => move(i, 1)} disabled={i === items.length - 1}
+                        className={`${iconBtn} disabled:opacity-30`}>{arrow("M6 3.5l4.5 4.5L6 12.5")}</button>
+                    </>
+                  )}
+                  <button aria-label={t.remove} onClick={() => setItems((p) => p.filter((x) => x.id !== it.id))}
+                    className={`${iconBtn} hover:text-danger`}>
+                    <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden>
+                      <path d="M4 4l8 8M12 4l-8 8" />
+                    </svg>
+                  </button>
+                </span>
+              </div>
+            </li>
+          ))}
+          {tool.multiple && (
+            <li>
+              <button onClick={() => inputRef.current?.click()}
+                className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 rounded-[6px] border border-dashed border-muted/50 text-muted hover:border-accent hover:text-accent">
+                <svg viewBox="0 0 24 24" className="h-7 w-7" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden>
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                <span className="text-sm">{t.addMore}</span>
+              </button>
+            </li>
+          )}
+        </ul>
+        {notice && <p className="mt-4 text-sm text-danger">{notice}</p>}
+      </div>
+
+      <aside className="sheet flex flex-col p-6 lg:sticky lg:top-6 lg:self-start">
+        {["merge-pdf", "office-to-pdf", "pdf-to-excel", "repair-pdf"].includes(tool.slug) ? (
+          <p className="leading-relaxed text-ink-soft">{tool.multiple ? t.orderHint : text.desc}</p>
+        ) : (
+          <>
+            <h2 className="border-b border-rule pb-3 font-display text-xl">{t.options}</h2>
+            <div className="pt-5">
+              <ToolOptions slug={tool.slug} value={options} onChange={setOptions} locale={locale} t={t} />
+            </div>
+          </>
+        )}
+        {!enough && <p className="mt-5 text-sm text-ink-soft">{t.needMore}</p>}
+        {stage.kind === "error" && (
+          <p role="alert" className="mt-5 border-s-[3px] border-danger bg-danger/5 px-3 py-2 text-sm text-danger">{errorMessage(stage.code)}</p>
+        )}
+        <button data-run disabled={!ready} onClick={run} className="btn-primary mt-6 w-full py-3.5 text-lg">
+          {busy ? progressLabel(stage.progress) : text.action}
+        </button>
+        {uploadPercent !== null && (
+          <div className="mt-3 h-1 overflow-hidden rounded bg-rule" aria-hidden>
+            <div className="h-full bg-accent transition-[width]" style={{ width: `${uploadPercent}%` }} />
+          </div>
+        )}
+      </aside>
+    </section>
+  );
+}

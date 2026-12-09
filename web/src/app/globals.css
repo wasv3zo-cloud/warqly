@@ -1,0 +1,48 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * "Paper on a desk": off-white desk, white sheets with a soft lift, one green
+ * accent and a yellow highlighter for hover and focus.
+ */
+@layer base {
+  body {
+    @apply bg-paper font-sans text-ink antialiased;
+    font-feature-settings: "kern";
+  }
+  ::selection { background: #FBEBC2; }
+  :focus-visible { outline: 3px solid #F2C14E; outline-offset: 2px; border-radius: 6px; }
+}
+
+@layer components {
+  .sheet { @apply rounded-[6px] bg-sheet shadow-sheet; }
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-[8px] bg-accent px-6 py-3 font-semibold text-white transition-colors hover:bg-accent-dark;
+  }
+  .btn-primary:disabled { @apply cursor-not-allowed bg-muted/40; }
+  .btn-quiet {
+    @apply inline-flex items-center justify-center gap-2 rounded-[8px] px-5 py-3 font-medium text-ink-soft ring-1 ring-rule transition-colors hover:bg-sheet hover:ring-muted/40;
+  }
+
+  /* Highlighter stroke that sweeps under a tool name on hover/focus. */
+  .marker {
+    background-image: linear-gradient(#F2C14E, #F2C14E);
+    background-repeat: no-repeat;
+    background-position: 100% 88%;
+    background-size: 0 38%;
+    transition: background-size 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  [dir="ltr"] .marker { background-position: 0 88%; }
+  .group:hover .marker, .group:focus-visible .marker, .marker[data-on="true"] { background-size: 100% 38%; }
+
+  /* Home drop target: the sheets fan out while files hover over it. */
+  .stack > span { transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.32s; }
+  .stack[data-over="true"] > span:nth-child(1) { transform: rotate(-9deg) translate(-26px, 6px); }
+  .stack[data-over="true"] > span:nth-child(2) { transform: rotate(7deg) translate(24px, 2px); }
+  .stack[data-over="true"] > span:nth-child(3) { transform: translateY(-8px); box-shadow: 0 24px 40px -18px rgba(22, 35, 31, 0.35); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
+}

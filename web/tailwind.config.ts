@@ -1,0 +1,31 @@
+import type { Config } from "tailwindcss";
+
+export default {
+  content: ["./src/**/*.{js,ts,jsx,tsx,mdx}"],
+  theme: {
+    extend: {
+      colors: {
+        paper: "#F3F5F2",
+        sheet: "#FFFFFF",
+        ink: { DEFAULT: "#16231F", soft: "#2D3B36" },
+        muted: "#5B6A64",
+        rule: "#D9E0DC",
+        accent: { DEFAULT: "#0F6B55", dark: "#0B5141" },
+        marker: { DEFAULT: "#F2C14E", wash: "#FBEBC2" },
+        danger: "#B42318",
+      },
+      fontFamily: {
+        sans: ['"IBM Plex Sans Arabic"', "system-ui", "Tahoma", "sans-serif"],
+        display: ['"Reem Kufi"', '"IBM Plex Sans Arabic"', "sans-serif"],
+      },
+      fontSize: {
+        hero: ["clamp(2.6rem, 5vw, 4.1rem)", { lineHeight: "1.15", letterSpacing: "-0.01em" }],
+      },
+      boxShadow: {
+        sheet: "0 1px 0 rgba(22,35,31,.06), 0 6px 16px -8px rgba(22,35,31,.18)",
+        lift: "0 2px 0 rgba(22,35,31,.05), 0 18px 32px -16px rgba(22,35,31,.28)",
+      },
+    },
+  },
+  plugins: [],
+} satisfies Config;

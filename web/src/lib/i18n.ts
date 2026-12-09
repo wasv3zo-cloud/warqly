@@ -1,0 +1,152 @@
+/**
+ * Minimal i18n layer.
+ *
+ * Each locale lives under its own URL prefix (/ar, /en) so search engines index
+ * every tool page in every language. Strings are plain typed objects: adding a
+ * key to `ar` without adding it to `en` is a compile error.
+ */
+
+export const locales = ["ar", "en"] as const;
+export type Locale = (typeof locales)[number];
+export const defaultLocale: Locale = "ar";
+
+export function isLocale(value: string): value is Locale {
+  return (locales as readonly string[]).includes(value);
+}
+
+export const dir = (locale: Locale) => (locale === "ar" ? "rtl" : "ltr");
+
+const ar = {
+  brand: "ورقة",
+  tagline: "ملفاتك، على مكتبك.",
+  heroSub: "ادمج وقسّم واضغط وحوّل، واستخرج النص العربي من الصفحات الممسوحة. كل ذلك على جهازك.",
+  searchPlaceholder: "ابحث عن أداة…",
+  noResults: "لا توجد أداة بهذا الاسم.",
+  categories: {
+    all: "الكل",
+    organize: "تنظيم",
+    optimize: "تحسين",
+    convert: "تحويل",
+    edit: "تحرير",
+    security: "حماية",
+  },
+  localBadge: "يعمل على جهازك — لا يُرفع ملفك",
+  serverBadge: "يُعالَج على خادم آمن ويُحذف تلقائياً خلال ساعة",
+  uploading: "جارٍ الرفع…",
+  queued: "في الانتظار…",
+  saved: "وفّرت",
+  deleteNow: "حذف الملفات من الخادم الآن",
+  deleted: "حُذفت ملفاتك من الخادم.",
+  dropTitle: "اسحب الملفات وأفلتها هنا",
+  dropOr: "أو",
+  choose: "اختر ملفات",
+  addMore: "إضافة ملفات",
+  pages: "صفحة",
+  remove: "إزالة",
+  moveUp: "تحريك للأعلى",
+  moveDown: "تحريك للأسفل",
+  options: "الخيارات",
+  processing: "جارٍ المعالجة…",
+  allTools: "كل الأدوات",
+  done: "ملفك جاهز.",
+  orderHint: "رتّب الملفات بالأسهم تحت كل ملف؛ ستُدمج بالترتيب الظاهر من اليمين إلى اليسار.",
+  download: "تنزيل",
+  startOver: "البدء من جديد",
+  nextTools: "أكمل العمل على ملفك",
+  errorTitle: "تعذّرت المعالجة",
+  wrongType: "نوع الملف غير مدعوم لهذه الأداة.",
+  needMore: "هذه الأداة تحتاج ملفين على الأقل.",
+  encrypted: "الملف محمي بكلمة مرور. افتح قفله أولاً.",
+  rangesHelp: "مثال: 1-3, 5, 8-10",
+  pagesHelp: "أرقام الصفحات المراد حذفها، مثال: 2, 4-6",
+  invalidRanges: "صيغة الصفحات غير صحيحة.",
+  wrongPassword: "كلمة المرور غير صحيحة.",
+  tooLarge: "حجم الملف أكبر من الحد المسموح لهذه الأداة.",
+  tooManyFiles: "عدد الملفات أكبر من المسموح لهذه الأداة.",
+  timeout: "استغرقت المعالجة وقتاً أطول من المسموح. جرّب ملفاً أصغر.",
+  convertFailed: "تعذّر تحويل الملف. تأكد أنه سليم وغير محمي بكلمة مرور.",
+  toolUnavailable: "هذه الأداة غير متاحة على الخادم حالياً.",
+  needsLibreOffice: "تحتاج هذه الأداة برنامج LibreOffice المجاني. ثبّته من libreoffice.org ثم أعد تشغيل التطبيق.",
+  serverDown: "تعذّر الاتصال بالخادم. تأكد من تشغيله ثم حاول مجدداً.",
+  tooManyPages: "عدد صفحات الملف أكبر من المسموح لهذه الأداة.",
+  ocrLanguageMissing: "حزمة اللغة المطلوبة غير مثبّتة مع Tesseract على الخادم.",
+  noText: "لم نجد في الملف نصاً أو جداول. إن كان ممسوحاً ضوئياً فشغّل عليه أداة OCR أولاً.",
+  footer: "ملفاتك تبقى ملفاتك.",
+  privacy: "الخصوصية",
+  language: "English",
+  privacyTitle: "كيف نتعامل مع ملفاتك",
+  privacyBody: [
+    "الأدوات التي تحمل شارة «يعمل على جهازك» تعالج الملف داخل متصفحك بالكامل. لا يُرسل الملف إلى أي خادم، ويختفي من الذاكرة عند إغلاق الصفحة.",
+    "لا نستخدم ملفات تعريف ارتباط للتتبع، ولا نبيع أي بيانات.",
+    "الأدوات التي تحتاج خادماً (مثل الضغط والتحويل من Office) ستُوضَّح بشارة مختلفة، وتُحذف ملفاتها تلقائياً خلال ساعة.",
+  ],
+};
+
+type Dict = typeof ar;
+
+const en: Dict = {
+  brand: "Waraqa",
+  tagline: "Your files, on your desk.",
+  heroSub: "Merge, split, compress and convert — and pull Arabic text out of scanned pages. All on your own computer.",
+  searchPlaceholder: "Search tools…",
+  noResults: "No tool matches that name.",
+  categories: { all: "All", organize: "Organize", optimize: "Optimize", convert: "Convert", edit: "Edit", security: "Security" },
+  localBadge: "Runs on your device — never uploaded",
+  serverBadge: "Processed on a secure server, deleted automatically within an hour",
+  uploading: "Uploading…",
+  queued: "Waiting…",
+  saved: "You saved",
+  deleteNow: "Delete my files from the server now",
+  deleted: "Your files were deleted from the server.",
+  dropTitle: "Drag and drop files here",
+  dropOr: "or",
+  choose: "Choose files",
+  addMore: "Add files",
+  pages: "pages",
+  remove: "Remove",
+  moveUp: "Move up",
+  moveDown: "Move down",
+  options: "Options",
+  processing: "Processing…",
+  allTools: "All tools",
+  done: "Your file is ready.",
+  orderHint: "Use the arrows under each file to set the order; files are merged as shown, left to right.",
+  download: "Download",
+  startOver: "Start over",
+  nextTools: "Keep working on your file",
+  errorTitle: "Processing failed",
+  wrongType: "This file type isn't supported by this tool.",
+  needMore: "This tool needs at least two files.",
+  encrypted: "This file is password-protected. Unlock it first.",
+  rangesHelp: "Example: 1-3, 5, 8-10",
+  pagesHelp: "Pages to delete, e.g. 2, 4-6",
+  invalidRanges: "Invalid page format.",
+  wrongPassword: "Wrong password.",
+  tooLarge: "This file is larger than this tool allows.",
+  tooManyFiles: "Too many files for this tool.",
+  timeout: "Processing took too long. Try a smaller file.",
+  convertFailed: "The file couldn't be converted. Make sure it isn't damaged or password-protected.",
+  toolUnavailable: "This tool isn't available on the server right now.",
+  needsLibreOffice: "This tool needs the free LibreOffice suite. Install it from libreoffice.org, then restart the app.",
+  serverDown: "Couldn't reach the server. Make sure it's running, then try again.",
+  tooManyPages: "This file has more pages than this tool allows.",
+  ocrLanguageMissing: "The required language pack isn't installed with Tesseract on the server.",
+  noText: "No text or tables were found. If the file is scanned, run OCR on it first.",
+  footer: "Your files stay yours.",
+  privacy: "Privacy",
+  language: "العربية",
+  privacyTitle: "How we handle your files",
+  privacyBody: [
+    "Tools marked “Runs on your device” process the file entirely inside your browser. It is never sent to a server and disappears from memory when you close the page.",
+    "We use no tracking cookies and sell no data.",
+    "Tools that need a server (such as compression and Office conversion) will carry a different badge, and their files are deleted automatically within an hour.",
+  ],
+};
+
+const dictionaries: Record<Locale, Dict> = { ar, en };
+
+export function getDict(locale: Locale): Dict {
+  return dictionaries[locale];
+}
+
+export type { Dict };

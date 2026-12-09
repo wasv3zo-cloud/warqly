@@ -1,0 +1,6 @@
+# Production extras used by Docker Compose: PostgreSQL, Celery/Redis queue, MinIO (S3) storage.
+-r requirements.txt
+uvicorn[standard]==0.34.2
+psycopg[binary]==3.2.6
+celery[redis]==5.5.2
+boto3==1.38.8
