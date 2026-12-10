@@ -10,7 +10,7 @@
  * Everything listens on 127.0.0.1 only, so nothing is reachable from the network
  * and no file ever leaves the computer.
  */
-const { app, BrowserWindow, ipcMain, shell, dialog, session } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, dialog, session, Tray, Menu, screen, Notification } = require("electron");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -30,6 +30,10 @@ const WIN = process.platform === "win32";
 
 let apiProcess = null;
 let mainWindow = null;
+let uiBase = "";
+let tray = null;
+let radial = null;
+let pendingFiles = []; // files dropped on "Sign", picked up by the page once it loads
 const config = { desktop: true, apiUrl: "", version: app.getVersion() };
 
 // One window only: a second launch focuses the existing one.
@@ -37,10 +41,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
+    showMain();
   });
 }
 
@@ -131,7 +132,9 @@ function createWindow(uiUrl) {
     }
   });
 
-  mainWindow.once("ready-to-show", () => mainWindow.show());
+  mainWindow.once("ready-to-show", () => { if (!process.argv.includes("--hidden")) mainWindow.show(); });
+  // Closing keeps Waraqa in the tray; "خروج" in the tray menu really quits.
+  mainWindow.on("close", (e) => { if (!app.isQuitting) { e.preventDefault(); mainWindow.hide(); } });
   mainWindow.on("closed", () => (mainWindow = null));
   mainWindow.loadURL(`${uiUrl}/ar/`);
 }
@@ -144,6 +147,119 @@ function showLoading() {
   splash.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
   return splash;
 }
+
+// ------------------------------------------------------------ tray menu --
+
+const QUICK = {
+  merge: { slug: "merge-pdf", label: "الدمج" },
+  compress: { slug: "compress-pdf", label: "الضغط" },
+  word: { slug: "pdf-to-word", label: "التحويل إلى Word" },
+  sign: { slug: "sign-pdf", label: "التوقيع" },
+};
+
+function showMain(slug) {
+  if (!mainWindow) return;
+  if (slug) mainWindow.loadURL(`${uiBase}/ar/${slug}/`);
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function radialState(state, text = "") {
+  if (radial && !radial.isDestroyed()) radial.webContents.send("radial:state", { state, text });
+}
+
+function toggleRadial() {
+  if (radial.isVisible()) return radial.hide();
+  // Centre the menu above the tray icon, kept inside the screen's work area.
+  const b = tray.getBounds();
+  const area = screen.getDisplayNearestPoint({ x: b.x, y: b.y }).workArea;
+  const size = 300;
+  const x = Math.min(Math.max(Math.round(b.x + b.width / 2 - size / 2), area.x), area.x + area.width - size);
+  const y = b.y > area.y + area.height / 2 ? b.y - size - 8 : b.y + b.height + 8;
+  radial.setBounds({ x, y: Math.min(Math.max(y, area.y), area.y + area.height - size), width: size, height: size });
+  radialState("idle");
+  radial.show();
+  radial.focus();
+}
+
+function createTray() {
+  radial = new BrowserWindow({
+    width: 300, height: 300, frame: false, transparent: true, resizable: false, show: false,
+    alwaysOnTop: true, skipTaskbar: true, hasShadow: false,
+    webPreferences: { preload: path.join(__dirname, "radial-preload.js"), contextIsolation: true, sandbox: true },
+  });
+  radial.loadFile(path.join(__dirname, "radial.html"));
+  radial.on("blur", () => { if (!radial.busy) radial.hide(); });
+
+  tray = new Tray(path.join(__dirname, "..", "build", "icon.ico"));
+  tray.setToolTip("ورقة — انقر لفتح القائمة السريعة");
+  tray.on("click", toggleRadial);
+  const login = () => app.getLoginItemSettings().openAtLogin;
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: "فتح ورقة", click: () => showMain() },
+    { label: "التشغيل مع بدء ويندوز", type: "checkbox", checked: login(),
+      click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked, args: ["--hidden"] }) },
+    { type: "separator" },
+    { label: "خروج", click: () => { app.isQuitting = true; app.quit(); } },
+  ]));
+}
+
+/** Runs a tool on the local engine and saves the result next to the first file. */
+async function quickRun(slug, files) {
+  const api = config.apiUrl;
+  const json = async (res) => { if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.status); return res.json(); };
+  const task = await json(await fetch(`${api}/tasks`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tool: slug }),
+  }));
+  const form = new FormData();
+  for (const f of files) form.append("files", new Blob([fs.readFileSync(f)]), path.basename(f));
+  await json(await fetch(`${api}/tasks/${task.id}/files`, { method: "POST", body: form }));
+  await json(await fetch(`${api}/tasks/${task.id}/process`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+  }));
+  let state;
+  for (;;) {
+    state = await json(await fetch(`${api}/tasks/${task.id}`));
+    if (state.status === "done" || state.status === "failed") break;
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  if (state.status === "failed") throw new Error(state.error || "failed");
+  const bytes = Buffer.from(await (await fetch(`${api}/tasks/${task.id}/download`)).arrayBuffer());
+  fetch(`${api}/tasks/${task.id}`, { method: "DELETE" }).catch(() => {});
+  // Never overwrite: "name.pdf" → "name (2).pdf" if it already exists.
+  const dir = path.dirname(files[0]);
+  const { name, ext } = path.parse(state.output_name);
+  let dest = path.join(dir, name + ext);
+  for (let n = 2; fs.existsSync(dest); n++) dest = path.join(dir, `${name} (${n})${ext}`);
+  fs.writeFileSync(dest, bytes);
+  return dest;
+}
+
+ipcMain.on("radial:close", () => radial.hide());
+ipcMain.on("radial:open", (_e, tool) => { radial.hide(); showMain(QUICK[tool]?.slug); });
+ipcMain.on("radial:drop", async (_e, tool, files) => {
+  const quick = QUICK[tool];
+  if (!quick || !files.length) return;
+  if (tool === "sign") {  // the signature needs placing by hand: open the tool with the file loaded
+    pendingFiles = files.slice(0, 1).map((f) => ({ name: path.basename(f), bytes: fs.readFileSync(f) }));
+    radial.hide();
+    return showMain(quick.slug);
+  }
+  radial.busy = true;
+  radialState("busy", `جارٍ ${quick.label}…`);
+  try {
+    const sorted = [...files].sort((a, b) => path.basename(a).localeCompare(path.basename(b), "ar", { numeric: true }));
+    const dest = await quickRun(quick.slug, sorted);
+    radialState("done", path.basename(dest));
+    shell.showItemInFolder(dest);
+    setTimeout(() => { radial.busy = false; radial.hide(); }, 1400);
+  } catch (err) {
+    radial.busy = false;
+    radialState("error", "تعذّرت المعالجة. افتح الأداة لمعرفة السبب.");
+  }
+});
+ipcMain.handle("waraqa:take-files", () => { const f = pendingFiles; pendingFiles = []; return f; });
 
 ipcMain.on("waraqa:config", (event) => {
   event.returnValue = config;
@@ -159,10 +275,12 @@ app.whenReady().then(async () => {
   try {
     const [uiPort, apiPort] = await Promise.all([freePort(), freePort()]);
     const uiUrl = await startStaticServer(paths.web, uiPort);
+    uiBase = uiUrl;
     config.apiUrl = `http://127.0.0.1:${apiPort}`;
     startApi(apiPort, uiUrl);
     await waitForHealth(`${config.apiUrl}/health`, 60_000);
     createWindow(uiUrl);
+    createTray();
   } catch (err) {
     dialog.showErrorBox("ورقة", `تعذّر تشغيل التطبيق:\n${err.message}`);
     app.quit();
@@ -176,4 +294,5 @@ app.on("before-quit", () => {
   if (apiProcess) apiProcess.kill();
 });
 
-app.on("window-all-closed", () => app.quit());
+// The tray keeps Waraqa running when its window is closed.
+app.on("window-all-closed", () => {});

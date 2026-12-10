@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>ورقة</title>
+<style>
+  /* Quick menu shown above the tray icon: four tools around a centre disc. */
+  :root { --ink:#16231F; --accent:#0F6B55; --marker:#F2C14E; --sheet:#fff; --danger:#B42318; --ease:cubic-bezier(.2,.8,.2,1); }
+  html, body { margin:0; height:100%; background:transparent; overflow:hidden; user-select:none;
+    font-family:"IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif; }
+  svg { width:300px; height:300px; display:block; overflow:visible; }
+  .disc { filter: drop-shadow(0 10px 18px rgba(22,35,31,.28)); transform-origin:150px 150px;
+    animation: pop .38s var(--ease) both; }
+  .sector { cursor:pointer; transform-origin:150px 150px; opacity:0;
+    animation: fan .46s var(--ease) both; animation-delay: calc(var(--i) * 55ms + 60ms); }
+  .sector path.bg { fill:var(--sheet); stroke:#D9E0DC; stroke-width:1.5; transition: fill .2s, transform .25s var(--ease); }
+  .sector .mark { transform-box: fill-box; transform-origin:center; transition: transform .25s var(--ease); }
+  .sector text { font-size:13px; font-weight:600; fill:var(--ink); text-anchor:middle; }
+  .sector .ico { fill:none; stroke:var(--accent); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  .sector .hl { fill:var(--marker); opacity:.55; transform-box: fill-box; transform-origin: right center; transform: scaleX(0);
+    transition: transform .26s var(--ease); }
+  /* Hover: the sector slides a little outwards along its own direction. */
+  .sector:hover .mark, .sector.over .mark { transform: translate(var(--dx), var(--dy)); }
+  .sector:hover .hl, .sector.over .hl { transform: scaleX(1); }
+  .sector.over path.bg { fill:#FBEBC2; }
+  .sector.over .ico { animation: bounce .6s var(--ease) infinite; }
+  .busy .sector { pointer-events:none; }
+  .busy .sector .mark { opacity:.35; transition: opacity .3s; } /* .sector keeps its fan-in animation opacity */
+  .hub circle.base { fill:var(--accent); }
+  .hub text { fill:#fff; font-family:"Reem Kufi","IBM Plex Sans Arabic",sans-serif; font-size:26px; font-weight:700; text-anchor:middle; }
+  .ring { fill:none; stroke:var(--marker); stroke-width:5; stroke-linecap:round; stroke-dasharray: 60 140;
+    transform-origin:150px 150px; opacity:0; }
+  .busy .ring { opacity:1; animation: spin 1s linear infinite; }
+  .check { fill:none; stroke:#fff; stroke-width:4; stroke-linecap:round; stroke-linejoin:round; stroke-dasharray:40; stroke-dashoffset:40; opacity:0; }
+  .done .check { opacity:1; animation: draw .45s .1s var(--ease) forwards; }
+  .done .hub text, .error .hub text { opacity:0; }
+  .done .hub circle.base { animation: pulse .5s var(--ease); }
+  .error .hub circle.base { fill:var(--danger); }
+  .error .disc { animation: shake .4s; }
+  #msg { position:absolute; left:0; right:0; bottom:2px; text-align:center; font-size:12px; color:var(--ink);
+    background:rgba(255,255,255,.92); border-radius:8px; margin:0 40px; padding:4px 6px; opacity:0; transition:opacity .2s; }
+  #msg.show { opacity:1; }
+  @keyframes pop { from { transform: scale(.6); opacity:0 } to { transform: scale(1); opacity:1 } }
+  @keyframes fan { from { transform: rotate(-35deg) scale(.5); opacity:0 } to { transform: none; opacity:1 } }
+  @keyframes spin { to { transform: rotate(360deg) } }
+  @keyframes draw { to { stroke-dashoffset:0 } }
+  @keyframes pulse { 50% { transform: scale(1.12) } }
+  @keyframes bounce { 50% { transform: translateY(-4px) } }
+  @keyframes shake { 25% { transform: translateX(-6px) } 75% { transform: translateX(6px) } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:0s !important; transition-duration:0s !important; } }
+</style>
+<body>
+<svg viewBox="0 0 300 300" id="root" aria-label="ورقة">
+  <g class="disc">
+    <!-- Four quarters split along the diagonals, like the sketch: top, right, bottom, left. -->
+    <g class="sector" data-tool="merge" style="--i:0; --dx:0; --dy:-6px" tabindex="0" role="button" aria-label="دمج PDF">
+      <g class="mark">
+        <path class="bg" d="M150 150 L56.6 56.6 A132 132 0 0 1 243.4 56.6 Z"/>
+        <rect class="hl" x="124" y="70" width="52" height="7" rx="2"/>
+        <path class="ico" transform="translate(138 36)" d="M5 2h8l4 4v14H5z M13 2v4h4 M2 7h3 M2 15h3 M8 11h5 M10.5 8.5v5"/>
+        <text x="150" y="76">دمج</text>
+      </g>
+    </g>
+    <g class="sector" data-tool="compress" style="--i:1; --dx:6px; --dy:0" tabindex="0" role="button" aria-label="ضغط PDF">
+      <g class="mark">
+        <path class="bg" d="M150 150 L243.4 56.6 A132 132 0 0 1 243.4 243.4 Z"/>
+        <rect class="hl" x="208" y="164" width="52" height="7" rx="2"/>
+        <path class="ico" transform="translate(222 128)" d="M5 2h8l4 4v14H5z M13 2v4h4 M11 8v4 M9 10.5l2 2 2-2 M11 18v-3 M9 16.5l2-2 2 2"/>
+        <text x="234" y="170">ضغط</text>
+      </g>
+    </g>
+    <g class="sector" data-tool="word" style="--i:2; --dx:0; --dy:6px" tabindex="0" role="button" aria-label="PDF إلى Word">
+      <g class="mark">
+        <path class="bg" d="M150 150 L243.4 243.4 A132 132 0 0 1 56.6 243.4 Z"/>
+        <rect class="hl" x="118" y="252" width="64" height="7" rx="2"/>
+        <path class="ico" transform="translate(139 212)" d="M5 2h8l4 4v14H5z M13 2v4h4 M7.5 10l1.2 6 2.3-4 2.3 4 1.2-6"/>
+        <text x="150" y="258">إلى Word</text>
+      </g>
+    </g>
+    <g class="sector" data-tool="sign" style="--i:3; --dx:-6px; --dy:0" tabindex="0" role="button" aria-label="توقيع PDF">
+      <g class="mark">
+        <path class="bg" d="M150 150 L56.6 243.4 A132 132 0 0 1 56.6 56.6 Z"/>
+        <rect class="hl" x="40" y="164" width="52" height="7" rx="2"/>
+        <path class="ico" transform="translate(55 128)" d="M5 2h8l4 4v14H5z M13 2v4h4 M7 16c1.5-2.6 2.6-4.2 3.3-3.6.8.6-1 3.3.2 3.3 1 0 1.6-1.6 2.6-1.6.7 0 .5 1.2 1.5 1.2"/>
+        <text x="66" y="170">توقيع</text>
+      </g>
+    </g>
+    <g class="hub">
+      <circle class="base" cx="150" cy="150" r="36"/>
+      <circle class="ring" cx="150" cy="150" r="44"/>
+      <text x="150" y="160">و</text>
+      <path class="check" d="M136 151 l9 9 18-19"/>
+    </g>
+  </g>
+</svg>
+<div id="msg" role="status"></div>
+<script>
+  const root = document.body;
+  const msg = document.getElementById("msg");
+  const say = (text) => { msg.textContent = text; msg.classList.toggle("show", !!text); };
+
+  for (const s of document.querySelectorAll(".sector")) {
+    const tool = s.dataset.tool;
+    s.addEventListener("click", () => radial.open(tool));
+    s.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") radial.open(tool); });
+    s.addEventListener("dragenter", (e) => { e.preventDefault(); s.classList.add("over"); });
+    s.addEventListener("dragover", (e) => { e.preventDefault(); s.classList.add("over"); });
+    s.addEventListener("dragleave", () => s.classList.remove("over"));
+    s.addEventListener("drop", (e) => {
+      e.preventDefault();
+      s.classList.remove("over");
+      const files = [...e.dataTransfer.files].filter((f) => f.name.toLowerCase().endsWith(".pdf"));
+      if (!files.length) { root.className = "error"; say("أفلت ملفات PDF فقط"); return; }
+      radial.drop(tool, files);
+    });
+  }
+  // Dropping anywhere else must not navigate the window to the file.
+  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("drop", (e) => e.preventDefault());
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape") radial.close(); });
+
+  radial.onState(({ state, text }) => {
+    root.className = state === "idle" ? "" : state;
+    say(text || "");
+    if (state === "idle") {  // replay the opening animation each time the menu appears
+      const disc = document.querySelector(".disc");
+      disc.style.animation = "none"; disc.offsetWidth; disc.style.animation = "";
+      for (const s of document.querySelectorAll(".sector")) { s.style.animation = "none"; s.offsetWidth; s.style.animation = ""; }
+    }
+  });
+</script>
+</body>
+</html>

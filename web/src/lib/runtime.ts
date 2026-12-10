@@ -11,6 +11,7 @@ interface DesktopBridge {
   desktop: true;
   apiUrl: string;
   version: string;
+  takeFiles?: () => Promise<{ name: string; bytes: Uint8Array }[]>;
 }
 
 declare global {

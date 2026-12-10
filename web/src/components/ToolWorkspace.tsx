@@ -94,6 +94,10 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
   useEffect(() => {
     const handed = takeHandoff();
     if (handed.length) addFiles(handed);
+    // Desktop: files dropped on the tray menu arrive here.
+    window.waraqa?.takeFiles?.().then((files) => {
+      if (files.length) addFiles(files.map((f) => new File([f.bytes as Uint8Array<ArrayBuffer>], f.name, { type: "application/pdf" })));
+    });
   }, [addFiles]);
 
   const move = (index: number, delta: number) =>
