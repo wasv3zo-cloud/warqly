@@ -51,7 +51,7 @@ Section "Install"
   WriteRegDWORD HKCU "${UNINST}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST}" "NoRepair" 1
   WriteRegStr HKCU "${PDFMENU}" "MUIVerb" "ورقة"
-  WriteRegStr HKCU "${PDFMENU}" "Icon" "$INSTDIR\Waraqa.exe"
+  WriteRegStr HKCU "${PDFMENU}" "Icon" "$INSTDIR\icon.ico"
   WriteRegStr HKCU "${PDFMENU}" "SubCommands" ""
   WriteRegStr HKCU "${PDFMENU}" "MultiSelectModel" "Player"
   !insertmacro QUICK merge "دمج الملفات المحددة"
@@ -59,7 +59,7 @@ Section "Install"
   !insertmacro QUICK word "تحويل إلى Word"
   !insertmacro QUICK sign "توقيع"
   WriteRegStr HKCU "${DESKMENU}" "MUIVerb" "فتح ورقة"
-  WriteRegStr HKCU "${DESKMENU}" "Icon" "$INSTDIR\Waraqa.exe"
+  WriteRegStr HKCU "${DESKMENU}" "Icon" "$INSTDIR\icon.ico"
   WriteRegStr HKCU "${DESKMENU}\command" "" '"$INSTDIR\Waraqa.exe" --open'
 
 SectionEnd
