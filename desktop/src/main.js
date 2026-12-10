@@ -40,8 +40,9 @@ const config = { desktop: true, apiUrl: "", version: app.getVersion() };
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    showMain();
+  app.on("second-instance", (_e, argv) => {
+    if (argv.includes("--quick") || argv.includes("--open")) takeArgs(argv);
+    else showMain();
   });
 }
 
@@ -132,7 +133,7 @@ function createWindow(uiUrl) {
     }
   });
 
-  mainWindow.once("ready-to-show", () => { if (!process.argv.includes("--hidden")) mainWindow.show(); });
+  mainWindow.once("ready-to-show", () => { if (!["--hidden", "--quick"].some((a) => process.argv.includes(a))) mainWindow.show(); });
   // Closing keeps Waraqa in the tray; "خروج" in the tray menu really quits.
   mainWindow.on("close", (e) => { if (!app.isQuitting) { e.preventDefault(); mainWindow.hide(); } });
   mainWindow.on("closed", () => (mainWindow = null));
@@ -171,6 +172,13 @@ function radialState(state, text = "") {
 
 function toggleRadial() {
   if (radial.isVisible()) return radial.hide();
+  placeRadial();
+  radialState("idle");
+  radial.show();
+  radial.focus();
+}
+
+function placeRadial() {
   // Centre the menu above the tray icon, kept inside the screen's work area.
   const b = tray.getBounds();
   const area = screen.getDisplayNearestPoint({ x: b.x, y: b.y }).workArea;
@@ -178,9 +186,6 @@ function toggleRadial() {
   const x = Math.min(Math.max(Math.round(b.x + b.width / 2 - size / 2), area.x), area.x + area.width - size);
   const y = b.y > area.y + area.height / 2 ? b.y - size - 8 : b.y + b.height + 8;
   radial.setBounds({ x, y: Math.min(Math.max(y, area.y), area.y + area.height - size), width: size, height: size });
-  radialState("idle");
-  radial.show();
-  radial.focus();
 }
 
 function createTray() {
@@ -240,14 +245,19 @@ async function quickRun(slug, files) {
 
 ipcMain.on("radial:close", () => radial.hide());
 ipcMain.on("radial:open", (_e, tool) => { radial.hide(); showMain(QUICK[tool]?.slug); });
-ipcMain.on("radial:drop", async (_e, tool, files) => {
+ipcMain.on("radial:drop", (_e, tool, files) => handleQuick(tool, files));
+
+/** One quick action, from the tray menu or from Explorer's right-click menu. */
+async function handleQuick(tool, files) {
   const quick = QUICK[tool];
+  files = files.filter((f) => f.toLowerCase().endsWith(".pdf") && fs.existsSync(f));
   if (!quick || !files.length) return;
   if (tool === "sign") {  // the signature needs placing by hand: open the tool with the file loaded
     pendingFiles = files.slice(0, 1).map((f) => ({ name: path.basename(f), bytes: fs.readFileSync(f) }));
     radial.hide();
     return showMain(quick.slug);
   }
+  if (!radial.isVisible()) { placeRadial(); radial.showInactive(); }  // show progress above the tray
   radial.busy = true;
   radialState("busy", `جارٍ ${quick.label}…`);
   try {
@@ -260,7 +270,30 @@ ipcMain.on("radial:drop", async (_e, tool, files) => {
     radial.busy = false;
     radialState("error", "تعذّرت المعالجة. افتح الأداة لمعرفة السبب.");
   }
-});
+}
+
+/**
+ * Explorer's right-click menu runs `Waraqa.exe --quick <tool> <file>` once per selected
+ * file, so files arriving within a short moment are gathered into one action (one merge).
+ */
+const incoming = { tool: null, files: [], timer: null };
+function takeArgs(argv) {
+  if (argv.includes("--open")) return showMain();
+  const i = argv.indexOf("--quick");
+  if (i < 0) return;
+  const [tool, ...files] = argv.slice(i + 1);
+  if (incoming.tool && incoming.tool !== tool) return;  // shortcut: a second action while one gathers is dropped
+  incoming.tool = tool;
+  incoming.files.push(...files);
+  clearTimeout(incoming.timer);
+  const flush = () => {
+    if (!radial) return (incoming.timer = setTimeout(flush, 500));  // still starting up
+    const { tool: t, files: f } = incoming;
+    Object.assign(incoming, { tool: null, files: [] });
+    handleQuick(t, [...new Set(f)]);
+  };
+  incoming.timer = setTimeout(flush, 700);
+}
 ipcMain.handle("waraqa:take-files", () => { const f = pendingFiles; pendingFiles = []; return f; });
 
 ipcMain.on("waraqa:config", (event) => {
@@ -283,6 +316,7 @@ app.whenReady().then(async () => {
     await waitForHealth(`${config.apiUrl}/health`, 60_000);
     createWindow(uiUrl);
     createTray();
+    radial.webContents.once("did-finish-load", () => takeArgs(process.argv));  // started from the right-click menu
   } catch (err) {
     dialog.showErrorBox("ورقة", `تعذّر تشغيل التطبيق:\n${err.message}`);
     app.quit();

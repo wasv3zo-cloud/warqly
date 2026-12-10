@@ -22,6 +22,13 @@ RequestExecutionLevel user
 !insertmacro MUI_LANGUAGE "English"
 
 !define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\Waraqa"
+; Right-click menus (per user, no admin): a "ورقة" submenu on PDF files, "فتح ورقة" on the desktop.
+!define PDFMENU "Software\Classes\SystemFileAssociations\.pdf\shell\Waraqa"
+!define DESKMENU "Software\Classes\Directory\Background\shell\Waraqa"
+!macro QUICK KEY LABEL
+  WriteRegStr HKCU "${PDFMENU}\shell\${KEY}" "MUIVerb" "${LABEL}"
+  WriteRegStr HKCU "${PDFMENU}\shell\${KEY}\command" "" '"$INSTDIR\Waraqa.exe" --quick ${KEY} "%1"'
+!macroend
 
 Section "Install"
   nsExec::Exec 'taskkill /IM Waraqa.exe /F'
@@ -43,6 +50,18 @@ Section "Install"
   WriteRegStr HKCU "${UNINST}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UNINST}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST}" "NoRepair" 1
+  WriteRegStr HKCU "${PDFMENU}" "MUIVerb" "ورقة"
+  WriteRegStr HKCU "${PDFMENU}" "Icon" "$INSTDIR\Waraqa.exe"
+  WriteRegStr HKCU "${PDFMENU}" "SubCommands" ""
+  WriteRegStr HKCU "${PDFMENU}" "MultiSelectModel" "Player"
+  !insertmacro QUICK merge "دمج الملفات المحددة"
+  !insertmacro QUICK compress "ضغط"
+  !insertmacro QUICK word "تحويل إلى Word"
+  !insertmacro QUICK sign "توقيع"
+  WriteRegStr HKCU "${DESKMENU}" "MUIVerb" "فتح ورقة"
+  WriteRegStr HKCU "${DESKMENU}" "Icon" "$INSTDIR\Waraqa.exe"
+  WriteRegStr HKCU "${DESKMENU}\command" "" '"$INSTDIR\Waraqa.exe" --open'
+
 SectionEnd
 
 Section "Uninstall"
@@ -53,4 +72,6 @@ Section "Uninstall"
   RMDir /r "$SMPROGRAMS\Waraqa"
   DeleteRegKey HKCU "${UNINST}"
   DeleteRegKey HKCU "Software\Waraqa"
+  DeleteRegKey HKCU "${PDFMENU}"
+  DeleteRegKey HKCU "${DESKMENU}"
 SectionEnd
