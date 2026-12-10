@@ -36,11 +36,13 @@ let radial = null;
 let pendingFiles = []; // files dropped on "Sign", picked up by the page once it loads
 const config = { desktop: true, apiUrl: "", version: app.getVersion() };
 
-// One window only: a second launch focuses the existing one.
-if (!app.requestSingleInstanceLock()) {
-  app.quit();
+// One copy only. A second launch (e.g. from Explorer's right-click menu) hands its
+// arguments to the running copy and exits at once, before touching any shared folder.
+if (!app.requestSingleInstanceLock({ argv: process.argv })) {
+  app.exit(0);
 } else {
-  app.on("second-instance", (_e, argv) => {
+  app.on("second-instance", (_e, _argv, _cwd, data) => {
+    const argv = data?.argv || _argv;  // Chromium may reorder _argv; data.argv is the original
     if (argv.includes("--quick") || argv.includes("--open")) takeArgs(argv);
     else showMain();
   });
@@ -281,7 +283,8 @@ function takeArgs(argv) {
   if (argv.includes("--open")) return showMain();
   const i = argv.indexOf("--quick");
   if (i < 0) return;
-  const [tool, ...files] = argv.slice(i + 1);
+  const tool = argv[i + 1];
+  const files = argv.slice(i + 2).filter((a) => !a.startsWith("--"));
   if (incoming.tool && incoming.tool !== tool) return;  // shortcut: a second action while one gathers is dropped
   incoming.tool = tool;
   incoming.files.push(...files);
