@@ -28,6 +28,7 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   return {
     title: { default: `${t.brand} — ${t.tagline}`, template: `%s | ${t.brand}` },
     description: t.heroSub,
+    icons: { icon: "/icon.svg" },
   };
 }
 
