@@ -196,11 +196,12 @@ function createTray() {
   tray = new Tray(path.join(__dirname, "..", "build", "icon.ico"));
   tray.setToolTip("ورقة — انقر لفتح القائمة السريعة");
   tray.on("click", toggleRadial);
-  const login = () => app.getLoginItemSettings().openAtLogin;
+  const LOGIN = { args: ["--hidden"] }; // read and written with the same args, or Windows reports another entry
+  const login = () => app.getLoginItemSettings(LOGIN).openAtLogin;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "فتح ورقة", click: () => showMain() },
     { label: "التشغيل مع بدء ويندوز", type: "checkbox", checked: login(),
-      click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked, args: ["--hidden"] }) },
+      click: (item) => app.setLoginItemSettings({ ...LOGIN, openAtLogin: item.checked }) },
     { type: "separator" },
     { label: "خروج", click: () => { app.isQuitting = true; app.quit(); } },
   ]));
