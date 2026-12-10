@@ -170,10 +170,16 @@ async function stamp([file]: InputFile[], opts: StampOptions, suffix: string): P
   if (opts.stamps.length === 0) throw new UserError("needMore");
   for (const s of opts.stamps) {
     const page = doc.getPage(s.page);
-    const { width, height } = page.getSize();
+    const { width: W, height: H } = page.getSize();
+    const r = ((page.getRotation().angle % 360) + 360) % 360;
+    // The editor shows the page as displayed (rotated); map that box back to unrotated PDF space.
+    const [dw, dh] = r % 180 ? [H, W] : [W, H];
+    const toPdf = (u: number, v: number): [number, number] =>
+      r === 90 ? [v, u] : r === 180 ? [W - u, v] : r === 270 ? [W - v, H - u] : [u, H - v];
+    const [x, y] = toPdf(s.x * dw, (s.y + s.h) * dh); // the image's displayed bottom-left corner
     const img = await doc.embedPng(s.png);
-    // shortcut: assumes an unrotated page; rotated pages get the stamp in unrotated coordinates
-    page.drawImage(img, { x: s.x * width, y: height - (s.y + s.h) * height, width: s.w * width, height: s.h * height });
+    // Drawn counter-clockwise by the page rotation, so it reads upright once the viewer rotates the page.
+    page.drawImage(img, { x, y, width: s.w * dw, height: s.h * dh, rotate: degrees(r) });
   }
   return [{ name: `${baseName(file.name)}_${suffix}.pdf`, bytes: await doc.save() }];
 }

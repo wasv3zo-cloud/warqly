@@ -111,7 +111,8 @@ def line_from_raw(raw_line: dict) -> Line | None:
 
     if rtl:
         seq = _reverse_ltr_runs(seq)
-    text = "".join(seq).strip()
+    # Presentation forms (ﻟﻤ…) look right but break search, sort and spell-check; fold to plain letters.
+    text = unicodedata.normalize("NFKC", "".join(seq)).strip()
     if not text:
         return None
     sizes = [round(g[2], 1) for g in glyphs]

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import difflib
 import re
+import unicodedata
 import subprocess
 from pathlib import Path
 
@@ -31,6 +32,33 @@ class RedactOptions(BaseModel):
     ids: bool = False
 
 
+def _find(page: pymupdf.Page, phrase: str) -> list[pymupdf.Rect]:
+    """Rects of `phrase` on the page, letter by letter per line.
+
+    Arabic PDFs often store letters in visual (reversed) order, as presentation
+    forms, and split words at odd places, so page.search_for misses them.
+    """
+    hits = []
+    for block in page.get_text("rawdict")["blocks"]:
+        for line in block.get("lines", []):
+            chars, boxes = [], []
+            for span in line["spans"]:
+                for ch in span["chars"]:
+                    folded = unicodedata.normalize("NFKC", ch["c"])
+                    chars.extend(folded)
+                    boxes.extend([ch["bbox"]] * len(folded))
+            text = "".join(chars)
+            for needle in {phrase, phrase[::-1]}:
+                start = text.find(needle)
+                while start >= 0:
+                    rect = pymupdf.Rect(boxes[start])
+                    for bb in boxes[start:start + len(needle)]:
+                        rect |= bb
+                    hits.append(rect)
+                    start = text.find(needle, start + 1)
+    return hits
+
+
 def redact(inputs: list[Path], workdir: Path, opts: RedactOptions) -> list[Path]:
     src = inputs[0]
     phrases = [p.strip() for p in re.split(r"[\n,،]", opts.words) if p.strip()]
@@ -40,16 +68,14 @@ def redact(inputs: list[Path], workdir: Path, opts: RedactOptions) -> list[Path]
     found = 0
     with _open(src) as doc:
         for page in doc:
-            text = page.get_text()
-            targets = set(phrases)
+            text = unicodedata.normalize("NFKC", page.get_text())
+            targets = {unicodedata.normalize("NFKC", p) for p in phrases}
             for rx in regexes:
                 targets.update(m.group(0).strip() for m in rx.finditer(text))
             for t in targets:
-                # shortcut: Arabic may be stored in visual order, so the reversed phrase is tried too
-                for needle in {t, t[::-1]}:
-                    for rect in page.search_for(needle):
-                        page.add_redact_annot(rect, fill=(0, 0, 0))
-                        found += 1
+                for rect in _find(page, t):
+                    page.add_redact_annot(rect, fill=(0, 0, 0))
+                    found += 1
             page.apply_redactions()  # removes the text underneath, not just covers it
         if not found:
             raise ToolUserError("noText")
@@ -180,6 +206,10 @@ def html_to_pdf(inputs: list[Path], workdir: Path, _opts: HtmlOptions) -> list[P
         story.draw(dev)
         writer.end_page()
     writer.close()
+    with pymupdf.open(dest) as doc:  # embed only the letters used, not the whole system font
+        doc.subset_fonts()
+        doc.ez_save(dest.with_suffix(".tmp"))
+    dest.with_suffix(".tmp").replace(dest)
     return [dest]
 
 

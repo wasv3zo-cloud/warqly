@@ -311,7 +311,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
 
       <aside className="sheet flex flex-col p-6 lg:sticky lg:top-6 lg:self-start">
         {(editor || ["merge-pdf", "office-to-pdf", "pdf-to-excel", "repair-pdf", "compare-pdf", "pdf-to-pptx", "pdf-to-pdfa", "html-to-pdf"].includes(tool.slug)) ? (
-          <p className="leading-relaxed text-ink-soft">{tool.multiple ? t.orderHint : text.desc}</p>
+          <p className="leading-relaxed text-ink-soft">{tool.slug === "merge-pdf" ? t.orderHint : text.desc}</p>
         ) : (
           <>
             <h2 className="border-b border-rule pb-3 font-display text-xl">{t.options}</h2>
