@@ -190,7 +190,8 @@ function createTray() {
     webPreferences: { preload: path.join(__dirname, "radial-preload.js"), contextIsolation: true, sandbox: true },
   });
   radial.loadFile(path.join(__dirname, "radial.html"));
-  radial.on("blur", () => { if (!radial.busy) radial.hide(); });
+  // No hide on blur: starting a drag in Explorer takes the focus away before the file arrives.
+  // The page closes itself after a few idle seconds instead (see radial.html).
 
   tray = new Tray(path.join(__dirname, "..", "build", "icon.ico"));
   tray.setToolTip("ورقة — انقر لفتح القائمة السريعة");
