@@ -21,14 +21,17 @@ RequestExecutionLevel user
 !insertmacro MUI_LANGUAGE "Arabic"
 
 !define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\Waraqa"
-; Right-click menus (per user, no admin): a "ورقة" submenu on PDF files, "فتح ورقة" on the desktop.
-!define PDFMENU "Software\Classes\SystemFileAssociations\.pdf\shell\Waraqa"
+; Right-click menus (per user, no admin): "ورقة" on PDF/Word/PowerPoint/Excel files and "فتح ورقة"
+; on the desktop, both opening the quick menu at the pointer.
+!define FILEMENU "Software\Classes\SystemFileAssociations"
 !define DESKMENU "Software\Classes\Directory\Background\shell\Waraqa"
-; Explorer sorts the submenu by key name, so N (1..4) sets the order. The label is wrapped in
-; right-to-left embedding (U+202B … U+202C) so mixed text like "تحويل إلى Word" reads correctly.
-!macro QUICK N KEY LABEL
-  WriteRegStr HKCU "${PDFMENU}\shell\${N}${KEY}" "MUIVerb" "‫${LABEL}‬"
-  WriteRegStr HKCU "${PDFMENU}\shell\${N}${KEY}\command" "" '"$INSTDIR\Waraqa.exe" --quick ${KEY} "%1"'
+; On files, the quick menu shows only the services that fit the selected files.
+!macro FILEVERB EXT
+  DeleteRegKey HKCU "${FILEMENU}\${EXT}\shell\Waraqa"  ; also drops the 1.5.x submenu
+  WriteRegStr HKCU "${FILEMENU}\${EXT}\shell\Waraqa" "MUIVerb" "ورقة"
+  WriteRegStr HKCU "${FILEMENU}\${EXT}\shell\Waraqa" "Icon" "$INSTDIR\icon.ico"
+  WriteRegStr HKCU "${FILEMENU}\${EXT}\shell\Waraqa" "MultiSelectModel" "Player"
+  WriteRegStr HKCU "${FILEMENU}\${EXT}\shell\Waraqa\command" "" '"$INSTDIR\Waraqa.exe" --quick menu "%1"'
 !macroend
 
 ; Removes an earlier copy's program files. Only touches a folder that holds Waraqa.exe, and only
@@ -95,15 +98,13 @@ Section "Install"
   WriteRegStr HKCU "${UNINST}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UNINST}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST}" "NoRepair" 1
-  DeleteRegKey HKCU "${PDFMENU}"  ; drop entries from earlier versions (old key names)
-  WriteRegStr HKCU "${PDFMENU}" "MUIVerb" "ورقة"
-  WriteRegStr HKCU "${PDFMENU}" "Icon" "$INSTDIR\icon.ico"
-  WriteRegStr HKCU "${PDFMENU}" "SubCommands" ""
-  WriteRegStr HKCU "${PDFMENU}" "MultiSelectModel" "Player"
-  !insertmacro QUICK 1 merge "دمج الملفات المحددة"
-  !insertmacro QUICK 2 compress "ضغط"
-  !insertmacro QUICK 3 word "تحويل إلى Word"
-  !insertmacro QUICK 4 sign "توقيع"
+  !insertmacro FILEVERB .pdf
+  !insertmacro FILEVERB .doc
+  !insertmacro FILEVERB .docx
+  !insertmacro FILEVERB .ppt
+  !insertmacro FILEVERB .pptx
+  !insertmacro FILEVERB .xls
+  !insertmacro FILEVERB .xlsx
   WriteRegStr HKCU "${DESKMENU}" "MUIVerb" "فتح ورقة"
   WriteRegStr HKCU "${DESKMENU}" "Icon" "$INSTDIR\icon.ico"
   WriteRegStr HKCU "${DESKMENU}\command" "" '"$INSTDIR\Waraqa.exe" --radial'
@@ -118,6 +119,12 @@ Section "Uninstall"
   RMDir /r "$SMPROGRAMS\Waraqa"
   DeleteRegKey HKCU "${UNINST}"
   DeleteRegKey HKCU "Software\Waraqa"
-  DeleteRegKey HKCU "${PDFMENU}"
+  DeleteRegKey HKCU "${FILEMENU}\.pdf\shell\Waraqa"
+  DeleteRegKey HKCU "${FILEMENU}\.doc\shell\Waraqa"
+  DeleteRegKey HKCU "${FILEMENU}\.docx\shell\Waraqa"
+  DeleteRegKey HKCU "${FILEMENU}\.ppt\shell\Waraqa"
+  DeleteRegKey HKCU "${FILEMENU}\.pptx\shell\Waraqa"
+  DeleteRegKey HKCU "${FILEMENU}\.xls\shell\Waraqa"
+  DeleteRegKey HKCU "${FILEMENU}\.xlsx\shell\Waraqa"
   DeleteRegKey HKCU "${DESKMENU}"
 SectionEnd

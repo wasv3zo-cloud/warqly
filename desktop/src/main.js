@@ -145,7 +145,7 @@ function createWindow(uiUrl) {
 function showLoading() {
   const splash = new BrowserWindow({ width: 360, height: 220, frame: false, resizable: false, backgroundColor: "#ffffff" });
   const html = `<!doctype html><meta charset="utf-8"><body dir="rtl" style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:Segoe UI,Tahoma,sans-serif;color:#0f172a">
-    <div style="width:56px;height:56px;border-radius:14px;background:#e11d48;color:#fff;font-size:32px;display:flex;align-items:center;justify-content:center">و</div>
+    <div style="width:56px;height:56px;border-radius:14px;background:#0F6B55;color:#fff;font-size:32px;display:flex;align-items:center;justify-content:center">و</div>
     <p style="margin-top:18px;font-size:18px;font-weight:700">ورقة</p><p style="color:#64748b;margin:0">جارٍ التشغيل…</p></body>`;
   splash.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
   return splash;
@@ -153,12 +153,47 @@ function showLoading() {
 
 // ------------------------------------------------------------ tray menu --
 
-const QUICK = {
-  merge: { slug: "merge-pdf", label: "الدمج" },
-  compress: { slug: "compress-pdf", label: "الضغط" },
-  word: { slug: "pdf-to-word", label: "التحويل إلى Word" },
-  sign: { slug: "sign-pdf", label: "التوقيع" },
+// Quick-menu services: `label`/`sub` show on the outer ring, `doing` while it runs, `ext` is
+// what it accepts. `open` tools need the user (placing a signature, a password, page choices),
+// so they open in the main window with the files loaded instead of running straight away.
+const PDF = [".pdf"], DOC = [".doc", ".docx"], PPT = [".ppt", ".pptx"], XLS = [".xls", ".xlsx"];
+const SERVICES = {
+  merge: { slug: "merge-pdf", label: "دمج", doing: "الدمج", ext: PDF },
+  compress: { slug: "compress-pdf", label: "ضغط", doing: "الضغط", ext: PDF },
+  split: { slug: "split-pdf", label: "تقسيم", ext: PDF, open: true },
+  rotate: { slug: "rotate-pdf", label: "تدوير", ext: PDF, open: true },
+  sign: { slug: "sign-pdf", label: "توقيع", ext: PDF, open: true },
+  protect: { slug: "protect-pdf", label: "حماية", ext: PDF, open: true },
+  ocr: { slug: "ocr-pdf", label: "OCR", sub: "نص قابل للبحث", doing: "التعرّف على النص", ext: PDF },
+  jpg: { slug: "pdf-to-jpg", label: "إلى صور", doing: "التحويل إلى صور", ext: PDF },
+  pdf2word: { slug: "pdf-to-word", label: "PDF", sub: "إلى Word", doing: "التحويل إلى Word", ext: PDF },
+  word2pdf: { slug: "office-to-pdf", label: "Word", sub: "إلى PDF", doing: "التحويل إلى PDF", ext: DOC },
+  pdf2ppt: { slug: "pdf-to-pptx", label: "PDF", sub: "إلى PowerPoint", doing: "التحويل إلى PowerPoint", ext: PDF },
+  ppt2pdf: { slug: "office-to-pdf", label: "PowerPoint", sub: "إلى PDF", doing: "التحويل إلى PDF", ext: PPT },
+  pdf2xls: { slug: "pdf-to-excel", label: "PDF", sub: "إلى Excel", doing: "التحويل إلى Excel", ext: PDF },
+  xls2pdf: { slug: "office-to-pdf", label: "Excel", sub: "إلى PDF", doing: "التحويل إلى PDF", ext: XLS },
 };
+const CATS = [
+  { key: "pdf", label: "PDF", badge: "PDF", color: "#C8372D", services: ["merge", "compress", "split", "rotate", "sign", "protect", "ocr", "jpg"] },
+  { key: "word", label: "Word", badge: "W", color: "#2B579A", services: ["pdf2word", "word2pdf"] },
+  { key: "ppt", label: "PowerPoint", badge: "P", color: "#C43E1C", services: ["pdf2ppt", "ppt2pdf"] },
+  { key: "excel", label: "Excel", badge: "X", color: "#1D6F42", services: ["pdf2xls", "xls2pdf"] },
+];
+const ALIAS = { word: "pdf2word" };  // right-click entries written by 1.5.x installers
+const extOf = (f) => path.extname(f).toLowerCase();
+
+/** The menu model: every service, or (opened on files) only those that accept all of them. */
+function menuFor(files) {
+  const pick = (fits) => CATS.map((c) => ({ ...c, services: c.services.filter(fits).map((key) => ({ key, ...SERVICES[key] })) }))
+    .filter((c) => c.services.length);
+  const accepts = (key, f) => SERVICES[key].ext.includes(extOf(f));
+  // A mixed selection (PDF and Word together) that no service takes whole: offer what fits any
+  // of them; the chosen service then works on the files it accepts.
+  let cats = pick((key) => files.every((f) => accepts(key, f)));
+  if (!cats.length) cats = pick((key) => files.some((f) => accepts(key, f)));
+  return { cats, files: files.length };
+}
+let menuFiles = [];  // files the menu was opened on from Explorer
 
 function showMain(slug) {
   if (!mainWindow) return;
@@ -172,9 +207,14 @@ function radialState(state, text = "") {
   if (radial && !radial.isDestroyed()) radial.webContents.send("radial:state", { state, text });
 }
 
-/** Opens or closes the quick menu: next to the tray icon, or centred on the pointer (keyboard shortcut). */
-function toggleRadial(atPointer = false) {
-  if (radial.isVisible()) return radial.hide();
+/**
+ * Opens or closes the quick menu: next to the tray icon, or centred on the pointer (keyboard
+ * shortcut, desktop right-click). Opened on files from Explorer, it offers only what fits them.
+ */
+function toggleRadial(atPointer = false, files = []) {
+  if (radial.isVisible() && !files.length) return radial.hide();
+  menuFiles = files;
+  radial.webContents.send("radial:menu", menuFor(files));
   placeRadial(atPointer);
   radialState("idle");
   radial.show();
@@ -182,13 +222,13 @@ function toggleRadial(atPointer = false) {
 }
 
 /**
- * Places the 300×300 menu beside the tray icon, on the side away from the taskbar,
+ * Places the 460×460 menu beside the tray icon, on the side away from the taskbar,
  * whichever screen edge the taskbar is on, and always inside that screen's work area.
  * Windows 11 can hide the icon in the overflow area, where its bounds read as empty:
  * the menu then opens at the pointer instead.
  */
 function placeRadial(atPointer = false) {
-  const size = 300, gap = 8;
+  const size = 460, gap = 8;
   const b = tray.getBounds();
   const pointer = screen.getCursorScreenPoint();
   const fromPointer = atPointer || !b.width || !b.height;
@@ -225,7 +265,7 @@ function firstRunHint(shortcutOk) {
 
 function createTray() {
   radial = new BrowserWindow({
-    width: 300, height: 300, frame: false, transparent: true, resizable: false, show: false,
+    width: 460, height: 460, frame: false, transparent: true, resizable: false, show: false,
     alwaysOnTop: true, skipTaskbar: true, hasShadow: false,
     webPreferences: { preload: path.join(__dirname, "radial-preload.js"), contextIsolation: true, sandbox: true },
   });
@@ -283,22 +323,25 @@ async function quickRun(slug, files) {
 }
 
 ipcMain.on("radial:close", () => radial.hide());
-ipcMain.on("radial:open", (_e, tool) => { radial.hide(); showMain(QUICK[tool]?.slug); });
+ipcMain.on("radial:open", (_e, tool) => { radial.hide(); showMain(SERVICES[tool]?.slug); });
+ipcMain.on("radial:run", (_e, tool) => handleQuick(tool, menuFiles));
+ipcMain.on("radial:home", () => { radial.hide(); showMain(); });
 ipcMain.on("radial:drop", (_e, tool, files) => handleQuick(tool, files));
 
 /** One quick action, from the tray menu or from Explorer's right-click menu. */
 async function handleQuick(tool, files) {
-  const quick = QUICK[tool];
-  files = files.filter((f) => f.toLowerCase().endsWith(".pdf") && fs.existsSync(f));
-  if (!quick || !files.length) return;
-  if (tool === "sign") {  // the signature needs placing by hand: open the tool with the file loaded
-    pendingFiles = files.slice(0, 1).map((f) => ({ name: path.basename(f), bytes: fs.readFileSync(f) }));
+  const quick = SERVICES[ALIAS[tool] || tool];
+  if (!quick) return;
+  files = files.filter((f) => quick.ext.includes(extOf(f)) && fs.existsSync(f));
+  if (!files.length) return radialState("error", `هذا الملف لا يناسب «${[quick.label, quick.sub].filter(Boolean).join(" ")}»`);
+  if (quick.open) {  // needs the user: open the tool with the files loaded
+    pendingFiles = files.map((f) => ({ name: path.basename(f), bytes: fs.readFileSync(f) }));
     radial.hide();
     return showMain(quick.slug);
   }
   if (!radial.isVisible()) { placeRadial(); radial.showInactive(); }  // show progress above the tray
   radial.busy = true;
-  radialState("busy", `جارٍ ${quick.label}…`);
+  radialState("busy", `جارٍ ${quick.doing}…`);
   try {
     const sorted = [...files].sort((a, b) => path.basename(a).localeCompare(path.basename(b), "ar", { numeric: true }));
     const dest = await quickRun(quick.slug, sorted);
@@ -312,8 +355,9 @@ async function handleQuick(tool, files) {
 }
 
 /**
- * Explorer's right-click menu runs `Waraqa.exe --quick <tool> <file>` once per selected
- * file, so files arriving within a short moment are gathered into one action (one merge).
+ * Explorer's right-click menu runs `Waraqa.exe --quick menu <file>` once per selected file,
+ * so files arriving within a short moment are gathered into one menu (one merge).
+ * `menu` opens the quick menu at the pointer on those files; a tool name runs it directly.
  */
 const incoming = { tool: null, files: [], timer: null };
 function takeArgs(argv) {
@@ -331,7 +375,8 @@ function takeArgs(argv) {
     if (!radial) return (incoming.timer = setTimeout(flush, 500));  // still starting up
     const { tool: t, files: f } = incoming;
     Object.assign(incoming, { tool: null, files: [] });
-    handleQuick(t, [...new Set(f)]);
+    if (t === "menu") toggleRadial(true, [...new Set(f)].filter((x) => fs.existsSync(x)));
+    else handleQuick(t, [...new Set(f)]);
   };
   incoming.timer = setTimeout(flush, 700);
 }

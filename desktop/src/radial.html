@@ -4,142 +4,203 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>ورقة</title>
 <style>
-  /* Quick menu shown above the tray icon: four tools around a centre disc. */
-  :root { --ink:#16231F; --accent:#0F6B55; --marker:#F2C14E; --sheet:#fff; --danger:#B42318; --ease:cubic-bezier(.2,.8,.2,1); }
+  /* Two-level quick menu: an inner ring of file types (PDF, Word, PowerPoint, Excel) around the
+     centre disc; hovering a type unfolds its services as an outer ring beside it. The menu model
+     comes from the main process (radial:menu), so the right-click menu offers only what fits
+     the selected files. */
+  :root { --ink:#16231F; --muted:#5B6B65; --accent:#0F6B55; --marker:#F2C14E; --sheet:#fff; --line:#D9E0DC;
+    --soft:#F1F6F4; --danger:#B42318; --ease:cubic-bezier(.2,.8,.2,1); }
   html, body { margin:0; height:100%; background:transparent; overflow:hidden; user-select:none;
     font-family:"IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif; }
-  svg { width:300px; height:300px; display:block; overflow:visible; }
-  .disc { filter: drop-shadow(0 10px 18px rgba(22,35,31,.28)); transform-origin:150px 150px;
-    animation: pop .38s var(--ease) both; }
-  .sector { cursor:pointer; transform-origin:150px 150px; opacity:0;
-    animation: fan .46s var(--ease) both; animation-delay: calc(var(--i) * 55ms + 60ms); }
-  .sector path.bg { fill:var(--sheet); stroke:#D9E0DC; stroke-width:1.5; transition: fill .2s, transform .25s var(--ease); }
-  .sector .mark { transform-box: fill-box; transform-origin:center; transition: transform .25s var(--ease); }
-  .sector text { font-size:13px; font-weight:600; fill:var(--ink); text-anchor:middle; }
-  .sector .ico { fill:none; stroke:var(--accent); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-  .sector .hl { fill:var(--marker); opacity:.55; transform-box: fill-box; transform-origin: right center; transform: scaleX(0);
-    transition: transform .26s var(--ease); }
-  /* Hover: the sector slides a little outwards along its own direction. */
-  .sector:hover .mark, .sector.over .mark { transform: translate(var(--dx), var(--dy)); }
-  .sector:hover .hl, .sector.over .hl { transform: scaleX(1); }
-  .sector.over path.bg { fill:#FBEBC2; }
-  .sector.over .ico { animation: bounce .6s var(--ease) infinite; }
-  .busy .sector { pointer-events:none; }
-  .busy .sector .mark { opacity:.35; transition: opacity .3s; } /* .sector keeps its fan-in animation opacity */
-  /* Keyboard focus: no rectangle around the sector's bounding box (Chromium's default outline),
-     only a ring drawn on the sector's own shape, and only when focus came from the keyboard. */
-  .sector:focus { outline:none; }
-  .sector:focus-visible path.bg { stroke:var(--accent); stroke-width:3; }
+  svg { width:460px; height:460px; display:block; overflow:visible; }
+  .disc { transform-origin:230px 230px; animation: pop .38s var(--ease) both; }
+  .shadow { filter: drop-shadow(0 10px 18px rgba(22,35,31,.28)); }
+  .cat, .svc { cursor:pointer; transform-origin:230px 230px; }
+  .cat { opacity:0; animation: fan .46s var(--ease) both; animation-delay: calc(var(--i) * 55ms + 60ms); }
+  .cat .bg { fill:var(--sheet); stroke:var(--line); stroke-width:1.5; transition: fill .2s, stroke .2s; }
+  .cat .mark { transition: transform .3s var(--ease); }
+  .cat.on .mark { transform: translate(var(--dx), var(--dy)); }
+  .cat.on .bg { fill:var(--soft); stroke:var(--accent); }
+  .cat text { font-size:13px; font-weight:600; fill:var(--ink); text-anchor:middle; }
+  .badge text { fill:#fff; font-size:10.5px; font-weight:700; font-family:"Segoe UI",Tahoma,sans-serif; }
+  /* Outer ring: services unfold from their type, the nearest first. */
+  .svc { opacity:0; transform: rotate(var(--from)) scale(.82); pointer-events:none;
+    transition: transform .42s var(--ease), opacity .3s var(--ease); transition-delay: calc(var(--i) * 35ms); }
+  #outer.open .svc { opacity:1; transform:none; pointer-events:auto; }
+  #outer.closing .svc { transition-duration:.14s; transition-delay:0s; }
+  .svc .bg { fill:var(--sheet); stroke:var(--line); stroke-width:1.5; transition: fill .18s, stroke .18s; }
+  .svc:hover .bg, .svc.over .bg, .svc:focus-visible .bg { fill:#FBEBC2; stroke:var(--marker); }
+  .svc text { font-size:12px; font-weight:600; fill:var(--ink); text-anchor:middle; }
+  .svc text.sub { font-size:10px; font-weight:500; fill:var(--muted); }
+  .cat:focus, .svc:focus, .hub:focus { outline:none; }
+  .cat:focus-visible .bg { stroke:var(--accent); stroke-width:3; }
+  .busy .cat, .busy .svc { pointer-events:none; opacity:.35; }
   .hub { cursor:pointer; }
   .hub circle.base { fill:var(--accent); }
-  .hub text { fill:#fff; font-family:"Reem Kufi","IBM Plex Sans Arabic",sans-serif; font-size:26px; font-weight:700; text-anchor:middle; }
+  .hub:focus-visible circle.base { stroke:var(--marker); stroke-width:3; }
+  .hub text.logo { fill:#fff; font-family:"Reem Kufi","IBM Plex Sans Arabic",sans-serif; font-size:26px; font-weight:700; text-anchor:middle; }
+  .hub text.count { fill:#fff; font-size:10px; text-anchor:middle; opacity:.9; }
   .ring { fill:none; stroke:var(--marker); stroke-width:5; stroke-linecap:round; stroke-dasharray: 60 140;
-    transform-origin:150px 150px; opacity:0; }
+    transform-origin:230px 230px; opacity:0; }
   .busy .ring { opacity:1; animation: spin 1s linear infinite; }
   .check { fill:none; stroke:#fff; stroke-width:4; stroke-linecap:round; stroke-linejoin:round; stroke-dasharray:40; stroke-dashoffset:40; opacity:0; }
   .done .check { opacity:1; animation: draw .45s .1s var(--ease) forwards; }
   .done .hub text, .error .hub text { opacity:0; }
-  .done .hub circle.base { animation: pulse .5s var(--ease); }
+  .done .hub circle.base { animation: pulse .5s var(--ease); transform-origin:230px 230px; }
   .error .hub circle.base { fill:var(--danger); }
   .error .disc { animation: shake .4s; }
-  #msg { position:absolute; left:0; right:0; bottom:2px; text-align:center; font-size:12px; color:var(--ink);
-    background:rgba(255,255,255,.92); border-radius:8px; margin:0 40px; padding:4px 6px; opacity:0; transition:opacity .2s; }
+  #msg { position:absolute; left:0; right:0; bottom:6px; text-align:center; font-size:12px; color:var(--ink);
+    background:rgba(255,255,255,.94); border-radius:8px; margin:0 100px; padding:4px 6px; opacity:0; transition:opacity .2s; }
   #msg.show { opacity:1; }
   @keyframes pop { from { transform: scale(.6); opacity:0 } to { transform: scale(1); opacity:1 } }
   @keyframes fan { from { transform: rotate(-35deg) scale(.5); opacity:0 } to { transform: none; opacity:1 } }
   @keyframes spin { to { transform: rotate(360deg) } }
   @keyframes draw { to { stroke-dashoffset:0 } }
   @keyframes pulse { 50% { transform: scale(1.12) } }
-  @keyframes bounce { 50% { transform: translateY(-4px) } }
   @keyframes shake { 25% { transform: translateX(-6px) } 75% { transform: translateX(6px) } }
-  /* Follow Windows' dark mode and its high-contrast themes. */
   @media (prefers-color-scheme: dark) {
-    :root { --ink:#E8EEEB; --sheet:#1F2A26; }
-    .sector path.bg { stroke:#3A4743; }
-    .sector.over path.bg { fill:#4A3F1F; }
+    :root { --ink:#E8EEEB; --muted:#A9B8B2; --sheet:#1F2A26; --line:#3A4743; --soft:#243A33; }
+    .svc:hover .bg, .svc.over .bg, .svc:focus-visible .bg { fill:#4A3F1F; }
     #msg { background:rgba(31,42,38,.94); }
   }
   @media (forced-colors: active) {
-    .sector path.bg { fill:Canvas; stroke:CanvasText; }
-    .sector text { fill:CanvasText; }
-    .sector .ico { stroke:LinkText; }
-    .sector:focus-visible path.bg, .sector.over path.bg { stroke:Highlight; stroke-width:3; }
+    .cat .bg, .svc .bg { fill:Canvas; stroke:CanvasText; }
+    .cat text, .svc text { fill:CanvasText; }
+    .cat.on .bg, .svc:hover .bg, .svc.over .bg, .svc:focus-visible .bg { stroke:Highlight; stroke-width:3; }
     .hub circle.base { fill:ButtonText; }
     .hub text { fill:ButtonFace; }
     #msg { background:Canvas; color:CanvasText; border:1px solid CanvasText; }
   }
-  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:0s !important; transition-duration:0s !important; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:0s !important; transition-duration:0s !important; transition-delay:0s !important; } }
 </style>
 <body>
-<svg viewBox="0 0 300 300" id="root" aria-label="ورقة">
+<svg viewBox="0 0 460 460" id="svg" aria-label="ورقة">
   <g class="disc">
-    <!-- Four quarters split along the diagonals, like the sketch: top, right, bottom, left. -->
-    <g class="sector" data-tool="merge" style="--i:0; --dx:0; --dy:-6px" tabindex="0" role="button" aria-label="دمج PDF">
-      <g class="mark">
-        <path class="bg" d="M150 150 L56.6 56.6 A132 132 0 0 1 243.4 56.6 Z"/>
-        <rect class="hl" x="124" y="70" width="52" height="7" rx="2"/>
-        <path class="ico" transform="translate(138 36)" d="M5 2h8l4 4v14H5z M13 2v4h4 M2 7h3 M2 15h3 M8 11h5 M10.5 8.5v5"/>
-        <text x="150" y="76">دمج</text>
-      </g>
-    </g>
-    <g class="sector" data-tool="compress" style="--i:1; --dx:6px; --dy:0" tabindex="0" role="button" aria-label="ضغط PDF">
-      <g class="mark">
-        <path class="bg" d="M150 150 L243.4 56.6 A132 132 0 0 1 243.4 243.4 Z"/>
-        <rect class="hl" x="208" y="164" width="52" height="7" rx="2"/>
-        <path class="ico" transform="translate(222 128)" d="M5 2h8l4 4v14H5z M13 2v4h4 M11 8v4 M9 10.5l2 2 2-2 M11 18v-3 M9 16.5l2-2 2 2"/>
-        <text x="234" y="170">ضغط</text>
-      </g>
-    </g>
-    <g class="sector" data-tool="word" style="--i:2; --dx:0; --dy:6px" tabindex="0" role="button" aria-label="PDF إلى Word">
-      <g class="mark">
-        <path class="bg" d="M150 150 L243.4 243.4 A132 132 0 0 1 56.6 243.4 Z"/>
-        <rect class="hl" x="118" y="252" width="64" height="7" rx="2"/>
-        <path class="ico" transform="translate(139 212)" d="M5 2h8l4 4v14H5z M13 2v4h4 M7.5 10l1.2 6 2.3-4 2.3 4 1.2-6"/>
-        <text x="150" y="258">إلى Word</text>
-      </g>
-    </g>
-    <g class="sector" data-tool="sign" style="--i:3; --dx:-6px; --dy:0" tabindex="0" role="button" aria-label="توقيع PDF">
-      <g class="mark">
-        <path class="bg" d="M150 150 L56.6 243.4 A132 132 0 0 1 56.6 56.6 Z"/>
-        <rect class="hl" x="40" y="164" width="52" height="7" rx="2"/>
-        <path class="ico" transform="translate(55 128)" d="M5 2h8l4 4v14H5z M13 2v4h4 M7 16c1.5-2.6 2.6-4.2 3.3-3.6.8.6-1 3.3.2 3.3 1 0 1.6-1.6 2.6-1.6.7 0 .5 1.2 1.5 1.2"/>
-        <text x="66" y="170">توقيع</text>
-      </g>
-    </g>
-    <g class="hub">
-      <circle class="base" cx="150" cy="150" r="36"/>
-      <circle class="ring" cx="150" cy="150" r="44"/>
-      <text x="150" y="160">و</text>
-      <path class="check" d="M136 151 l9 9 18-19"/>
+    <g class="shadow"><g id="outer"></g><g id="inner"></g></g>
+    <g class="hub" tabindex="0" role="button" aria-label="فتح نافذة ورقة">
+      <circle class="base" cx="230" cy="230" r="40"/>
+      <circle class="ring" cx="230" cy="230" r="47"/>
+      <text class="logo" x="230" y="238">و</text>
+      <text class="count" id="count" x="230" y="257"></text>
+      <path class="check" d="M216 231 l9 9 18-19"/>
     </g>
   </g>
 </svg>
 <div id="msg" role="status"></div>
 <script>
-  const root = document.body;
-  const msg = document.getElementById("msg");
+  const C = 230, R_HUB = 46, R_IN = 112, R_OUT0 = 120, R_OUT1 = 200;
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.getElementById("svg"), inner = document.getElementById("inner"), outer = document.getElementById("outer");
+  const root = document.body, msg = document.getElementById("msg"), count = document.getElementById("count");
   const say = (text) => { msg.textContent = text; msg.classList.toggle("show", !!text); };
+  const el = (tag, attrs, parent) => {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    if (parent) parent.appendChild(e);
+    return e;
+  };
+  const pt = (r, deg) => [C + r * Math.cos(deg * Math.PI / 180), C + r * Math.sin(deg * Math.PI / 180)];
+  // Annular sector between radii r0..r1 and angles a0..a1 (degrees, 0 = right, clockwise).
+  const arc = (r0, r1, a0, a1) => {
+    const [x0, y0] = pt(r1, a0), [x1, y1] = pt(r1, a1), [x2, y2] = pt(r0, a1), [x3, y3] = pt(r0, a0);
+    const big = a1 - a0 > 180 ? 1 : 0;
+    return `M${x0} ${y0} A${r1} ${r1} 0 ${big} 1 ${x1} ${y1} L${x2} ${y2} A${r0} ${r0} 0 ${big} 0 ${x3} ${y3}Z`;
+  };
+  const ring = (r0, r1) => [r1, r0].map((r) => `M${C - r} ${C}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`).join("");
+  const isOpen = () => outer.classList.contains("open");
 
-  for (const s of document.querySelectorAll(".sector")) {
-    const tool = s.dataset.tool;
-    s.addEventListener("click", () => radial.open(tool));
-    s.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") radial.open(tool); });
-    s.addEventListener("dragenter", (e) => { e.preventDefault(); s.classList.add("over"); });
-    s.addEventListener("dragover", (e) => { e.preventDefault(); s.classList.add("over"); });
-    s.addEventListener("dragleave", () => s.classList.remove("over"));
-    s.addEventListener("drop", (e) => {
-      e.preventDefault();
-      s.classList.remove("over");
-      const files = [...e.dataTransfer.files].filter((f) => f.name.toLowerCase().endsWith(".pdf"));
-      if (!files.length) { root.className = "error"; say("أفلت ملفات PDF فقط"); return; }
-      radial.drop(tool, files);
+  let menu = { cats: [], files: 0 }, active = null, foldTimer, leaveTimer;
+
+  function build() {
+    inner.replaceChildren(); outer.replaceChildren(); outer.setAttribute("class", "");
+    const n = menu.cats.length, span = 360 / n;
+    menu.cats.forEach((cat, i) => {
+      // Types spread round the inner ring, the first at the top; a single type fills it.
+      const mid = -90 + i * span;
+      const g = el("g", { class: "cat", tabindex: 0, role: "button", "aria-label": cat.label }, inner);
+      g.style.cssText = `--i:${i}; --dx:${Math.cos(mid * Math.PI / 180) * 5}px; --dy:${Math.sin(mid * Math.PI / 180) * 5}px`;
+      const mark = el("g", { class: "mark" }, g);
+      el("path", n === 1 ? { class: "bg", d: ring(R_HUB, R_IN), "fill-rule": "evenodd" }
+        : { class: "bg", d: arc(R_HUB, R_IN, mid - span / 2 + 1, mid + span / 2 - 1) }, mark);
+      const [bx, by] = pt((R_HUB + R_IN) / 2 + 2, mid);
+      const w = cat.badge.length > 1 ? 30 : 18;
+      const badge = el("g", { class: "badge" }, mark);
+      el("rect", { x: bx - w / 2, y: by - 20, width: w, height: 17, rx: 5, fill: cat.color }, badge);
+      el("text", { x: bx, y: by - 7.5, "text-anchor": "middle" }, badge).textContent = cat.badge;
+      el("text", { x: bx, y: by + 13 }, mark).textContent = cat.label;
+      cat.mid = mid;
+      g.addEventListener("pointerenter", () => expand(i));
+      g.addEventListener("click", () => expand(i));
+      g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { expand(i); setTimeout(() => outer.querySelector(".svc")?.focus(), 250); } });
+      g.addEventListener("dragenter", (e) => { e.preventDefault(); expand(i); });
+      g.addEventListener("dragover", (e) => e.preventDefault());
     });
+    if (n === 1) expand(0);
   }
-  // Dropping anywhere else must not navigate the window to the file.
+
+  function expand(i) {
+    clearTimeout(leaveTimer);
+    if (active === i) return;
+    clearTimeout(foldTimer);
+    active = i;
+    inner.querySelectorAll(".cat").forEach((c, j) => c.classList.toggle("on", j === i));
+    if (isOpen()) {  // fold the current ring away quickly, then unfold the new one
+      outer.setAttribute("class", "closing");
+      foldTimer = setTimeout(() => unfold(i), 130);
+    } else unfold(i);
+  }
+
+  function unfold(i) {
+    const cat = menu.cats[i], m = cat.services.length;
+    // Slots share the ring around the type's own direction; few services get wide slots.
+    const slot = Math.min(m <= 2 ? 64 : 48, 336 / m), start = cat.mid - (slot * m) / 2;
+    outer.replaceChildren();
+    outer.setAttribute("class", "");
+    // The first services sit nearest the type, then alternate right and left of it (reading order).
+    const order = [...Array(m).keys()].sort((a, b) => Math.abs(a - (m - 1) / 2) - Math.abs(b - (m - 1) / 2) || b - a);
+    cat.services.forEach((s, j) => {
+      const k = order[j];
+      const a0 = start + k * slot + 1, a1 = start + (k + 1) * slot - 1, mid = (a0 + a1) / 2;
+      const g = el("g", { class: "svc", tabindex: 0, role: "button", "aria-label": [s.label, s.sub].filter(Boolean).join(" ") }, outer);
+      // Each slot starts rotated back towards its type, so the ring fans out from it.
+      g.style.cssText = `--i:${Math.round(Math.abs(k - (m - 1) / 2))}; --from:${((cat.mid - mid) * 0.7).toFixed(1)}deg`;
+      el("path", { class: "bg", d: arc(R_OUT0, R_OUT1, a0, a1) }, g);
+      const [tx, ty] = pt((R_OUT0 + R_OUT1) / 2, mid);
+      el("text", { x: tx, y: ty + (s.sub ? -1 : 4) }, g).textContent = s.label;
+      if (s.sub) el("text", { class: "sub", x: tx, y: ty + 14 }, g).textContent = s.sub;
+      const go = () => (menu.files ? radial.run(s.key) : radial.open(s.key));
+      g.addEventListener("click", go);
+      g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") go(); });
+      g.addEventListener("dragenter", (e) => { e.preventDefault(); g.classList.add("over"); });
+      g.addEventListener("dragover", (e) => { e.preventDefault(); g.classList.add("over"); });
+      g.addEventListener("dragleave", () => g.classList.remove("over"));
+      g.addEventListener("drop", (e) => {
+        e.preventDefault(); g.classList.remove("over");
+        if (e.dataTransfer.files.length) radial.drop(s.key, [...e.dataTransfer.files]);
+      });
+    });
+    outer.getBoundingClientRect();  // commit the folded state so the transition runs
+    outer.setAttribute("class", "open");
+  }
+
+  function collapse() {
+    if (menu.cats.length === 1 || active === null) return;
+    clearTimeout(foldTimer);
+    outer.setAttribute("class", "closing");
+    inner.querySelectorAll(".cat").forEach((c) => c.classList.remove("on"));
+    active = null;
+  }
+
+  // Back over the centre, or away from the menu for a moment: fold the services away.
+  svg.addEventListener("pointermove", (e) => { if (Math.hypot(e.offsetX - C, e.offsetY - C) < R_HUB - 6) collapse(); });
+  svg.addEventListener("pointerleave", () => { leaveTimer = setTimeout(collapse, 700); });
+
   window.addEventListener("dragover", (e) => e.preventDefault());
   window.addEventListener("drop", (e) => e.preventDefault());
   window.addEventListener("keydown", (e) => { if (e.key === "Escape") radial.close(); });
-  document.querySelector(".hub").addEventListener("click", () => radial.close());
+  const hub = document.querySelector(".hub");
+  hub.addEventListener("click", () => radial.home());
+  hub.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") radial.home(); });
 
   // Close after 8 idle seconds; hovering or dragging over the menu keeps it open.
   let idle;
@@ -149,17 +210,20 @@
   };
   for (const ev of ["mousemove", "dragenter", "dragover"]) window.addEventListener(ev, keepOpen);
 
+  radial.onMenu((m) => {
+    menu = m; active = null;
+    count.textContent = m.files ? (m.files === 1 ? "ملف واحد" : `${m.files} ملفات`) : "";
+    build();
+  });
   radial.onState(({ state, text }) => {
     root.className = state === "idle" ? "" : state;
     say(text || "");
     if (state === "idle") {  // replay the opening animation each time the menu appears
-      // The sector clicked last time keeps the focus while the window is hidden;
-      // drop it so the menu never reopens with a sector already highlighted.
       document.activeElement?.blur();
       keepOpen();
       const disc = document.querySelector(".disc");
       disc.style.animation = "none"; disc.offsetWidth; disc.style.animation = "";
-      for (const s of document.querySelectorAll(".sector")) { s.style.animation = "none"; s.offsetWidth; s.style.animation = ""; }
+      for (const s of document.querySelectorAll(".cat")) { s.style.animation = "none"; s.offsetWidth; s.style.animation = ""; }
     }
   });
 </script>
