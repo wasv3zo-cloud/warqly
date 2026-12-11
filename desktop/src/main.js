@@ -43,7 +43,7 @@ if (!app.requestSingleInstanceLock({ argv: process.argv })) {
 } else {
   app.on("second-instance", (_e, _argv, _cwd, data) => {
     const argv = data?.argv || _argv;  // Chromium may reorder _argv; data.argv is the original
-    if (argv.includes("--quick") || argv.includes("--open")) takeArgs(argv);
+    if (["--quick", "--open", "--radial"].some((a) => argv.includes(a))) takeArgs(argv);
     else showMain();
   });
 }
@@ -135,7 +135,7 @@ function createWindow(uiUrl) {
     }
   });
 
-  mainWindow.once("ready-to-show", () => { if (!["--hidden", "--quick"].some((a) => process.argv.includes(a))) mainWindow.show(); });
+  mainWindow.once("ready-to-show", () => { if (!["--hidden", "--quick", "--radial"].some((a) => process.argv.includes(a))) mainWindow.show(); });
   // Closing keeps Waraqa in the tray; "خروج" in the tray menu really quits.
   mainWindow.on("close", (e) => { if (!app.isQuitting) { e.preventDefault(); mainWindow.hide(); } });
   mainWindow.on("closed", () => (mainWindow = null));
@@ -172,21 +172,21 @@ function radialState(state, text = "") {
   if (radial && !radial.isDestroyed()) radial.webContents.send("radial:state", { state, text });
 }
 
-function toggleRadial() {
-  if (radial.isVisible()) return radial.hide();
-  placeRadial();
+function toggleRadial(at) {
+  if (radial.isVisible() && !at) return radial.hide();
+  placeRadial(at);
   radialState("idle");
   radial.show();
   radial.focus();
 }
 
-function placeRadial() {
-  // Centre the menu above the tray icon, kept inside the screen's work area.
-  const b = tray.getBounds();
+function placeRadial(at) {
+  // Centre the menu on `at` (the mouse pointer) or above the tray icon, kept inside the screen's work area.
+  const b = at ? { ...at, width: 0, height: 0 } : tray.getBounds();
   const area = screen.getDisplayNearestPoint({ x: b.x, y: b.y }).workArea;
   const size = 300;
   const x = Math.min(Math.max(Math.round(b.x + b.width / 2 - size / 2), area.x), area.x + area.width - size);
-  const y = b.y > area.y + area.height / 2 ? b.y - size - 8 : b.y + b.height + 8;
+  const y = at ? at.y - size / 2 : b.y > area.y + area.height / 2 ? b.y - size - 8 : b.y + b.height + 8;
   radial.setBounds({ x, y: Math.min(Math.max(y, area.y), area.y + area.height - size), width: size, height: size });
 }
 
@@ -281,6 +281,7 @@ async function handleQuick(tool, files) {
 const incoming = { tool: null, files: [], timer: null };
 function takeArgs(argv) {
   if (argv.includes("--open")) return showMain();
+  if (argv.includes("--radial")) return toggleRadial(screen.getCursorScreenPoint());  // desktop right-click "فتح ورقة"
   const i = argv.indexOf("--quick");
   if (i < 0) return;
   const tool = argv[i + 1];

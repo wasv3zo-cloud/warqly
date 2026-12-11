@@ -103,7 +103,7 @@ Section "Install"
   !insertmacro QUICK sign "توقيع"
   WriteRegStr HKCU "${DESKMENU}" "MUIVerb" "فتح ورقة"
   WriteRegStr HKCU "${DESKMENU}" "Icon" "$INSTDIR\icon.ico"
-  WriteRegStr HKCU "${DESKMENU}\command" "" '"$INSTDIR\Waraqa.exe" --open'
+  WriteRegStr HKCU "${DESKMENU}\command" "" '"$INSTDIR\Waraqa.exe" --radial'
 
 SectionEnd
 
