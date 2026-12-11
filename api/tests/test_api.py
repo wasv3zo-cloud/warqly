@@ -67,6 +67,43 @@ def test_two_files_come_back_as_zip(client):
     assert state["output_name"].endswith(".zip")
 
 
+@pytest.mark.skipif(not TOOLS["compress-pdf"].is_available(), reason="Ghostscript not installed")
+def test_compress_to_target_size(client):
+    tid, state = run(client, "compress-pdf", [("واجب.pdf", make_pdf(3), "application/pdf")], {"targetMb": 1})
+    assert state["output_name"] == "واجب_compressed.pdf"
+    assert len(client.get(f"/tasks/{tid}/download").content) <= 1024 * 1024
+
+
+def test_target_size_stops_at_the_first_step_that_fits(tmp_path, monkeypatch):
+    """The sharpest version under the limit wins; Ghostscript is replaced by fixed sizes."""
+    from app.tools import compress
+
+    sizes = iter([900, 700, 450, 300, 200, 100])  # bytes written by each step, best quality first
+    calls = []
+
+    def fake_gs(_gs, _src, dest, preset, dpi=None):
+        calls.append((preset, dpi))
+        dest.write_bytes(b"x" * next(sizes))
+
+    monkeypatch.setattr(compress, "_gs", fake_gs)
+    src = tmp_path / "in.pdf"
+    src.write_bytes(b"x" * 1000)
+    dest = tmp_path / "out.pdf"
+    compress._to_target("gs", src, dest, 500, tmp_path)
+    assert dest.stat().st_size == 450 and len(calls) == 3
+
+    # A limit no step reaches hands back the smallest file made, never the original.
+    sizes = iter([900, 700, 450, 300, 200, 100])
+    calls.clear()
+    compress._to_target("gs", src, dest, 50, tmp_path)
+    assert dest.stat().st_size == 100 and len(calls) == len(compress.TARGET_STEPS)
+
+    # A file already under the limit is copied untouched.
+    calls.clear()
+    compress._to_target("gs", src, dest, 5000, tmp_path)
+    assert dest.read_bytes() == src.read_bytes() and not calls
+
+
 @pytest.mark.skipif(not TOOLS["office-to-pdf"].is_available(), reason="LibreOffice not installed")
 def test_office_to_pdf(client):
     rtf = rb"{\rtf1\ansi Hello Waraqa\par}"

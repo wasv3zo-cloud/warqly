@@ -26,6 +26,10 @@
   .sector.over .ico { animation: bounce .6s var(--ease) infinite; }
   .busy .sector { pointer-events:none; }
   .busy .sector .mark { opacity:.35; transition: opacity .3s; } /* .sector keeps its fan-in animation opacity */
+  /* Keyboard focus: no rectangle around the sector's bounding box (Chromium's default outline),
+     only a ring drawn on the sector's own shape, and only when focus came from the keyboard. */
+  .sector:focus { outline:none; }
+  .sector:focus-visible path.bg { stroke:var(--accent); stroke-width:3; }
   .hub { cursor:pointer; }
   .hub circle.base { fill:var(--accent); }
   .hub text { fill:#fff; font-family:"Reem Kufi","IBM Plex Sans Arabic",sans-serif; font-size:26px; font-weight:700; text-anchor:middle; }
@@ -48,6 +52,22 @@
   @keyframes pulse { 50% { transform: scale(1.12) } }
   @keyframes bounce { 50% { transform: translateY(-4px) } }
   @keyframes shake { 25% { transform: translateX(-6px) } 75% { transform: translateX(6px) } }
+  /* Follow Windows' dark mode and its high-contrast themes. */
+  @media (prefers-color-scheme: dark) {
+    :root { --ink:#E8EEEB; --sheet:#1F2A26; }
+    .sector path.bg { stroke:#3A4743; }
+    .sector.over path.bg { fill:#4A3F1F; }
+    #msg { background:rgba(31,42,38,.94); }
+  }
+  @media (forced-colors: active) {
+    .sector path.bg { fill:Canvas; stroke:CanvasText; }
+    .sector text { fill:CanvasText; }
+    .sector .ico { stroke:LinkText; }
+    .sector:focus-visible path.bg, .sector.over path.bg { stroke:Highlight; stroke-width:3; }
+    .hub circle.base { fill:ButtonText; }
+    .hub text { fill:ButtonFace; }
+    #msg { background:Canvas; color:CanvasText; border:1px solid CanvasText; }
+  }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:0s !important; transition-duration:0s !important; } }
 </style>
 <body>
@@ -133,6 +153,9 @@
     root.className = state === "idle" ? "" : state;
     say(text || "");
     if (state === "idle") {  // replay the opening animation each time the menu appears
+      // The sector clicked last time keeps the focus while the window is hidden;
+      // drop it so the menu never reopens with a sector already highlighted.
+      document.activeElement?.blur();
       keepOpen();
       const disc = document.querySelector(".disc");
       disc.style.animation = "none"; disc.offsetWidth; disc.style.animation = "";

@@ -168,6 +168,10 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
         </svg>
         <h2 className="mt-4 font-display text-3xl">{t.done}</h2>
         <p className="mt-2 text-muted"><bdi>{output.name}</bdi> — <bdi dir="ltr">{formatSize(output.bytes.byteLength)}</bdi></p>
+        {tool.slug === "compress-pdf" && options.compressMode === "target" && output.name.endsWith(".pdf")
+          && output.bytes.byteLength > options.targetMb * 1024 * 1024 && (
+          <p className="mx-auto mt-4 max-w-md text-sm text-danger">{t.targetMissed.replace("{size}", `${options.targetMb} MB`)}</p>
+        )}
         {tool.slug === "compress-pdf" && saved > 0 && (
           <p className="mt-4 inline-block bg-marker-wash px-3 py-1 font-semibold">
             {t.saved} {saved}%{" "}

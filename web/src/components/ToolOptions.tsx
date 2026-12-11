@@ -24,6 +24,8 @@ export interface UiOptions {
   opacity: number;
   diagonal: boolean;
   level: "extreme" | "recommended" | "low";
+  compressMode: "level" | "target";
+  targetMb: number;
   password: string;
   confirm: string;
   ocrLang: "ara" | "eng" | "ara+eng";
@@ -50,6 +52,8 @@ export const defaultOptions = (locale: Locale): UiOptions => ({
   opacity: 0.2,
   diagonal: true,
   level: "recommended",
+  compressMode: "level",
+  targetMb: 2,
   password: "",
   confirm: "",
   ocrLang: "ara+eng",
@@ -71,7 +75,7 @@ export async function toProcessorOptions(slug: ToolSlug, o: UiOptions): Promise<
     case "jpg-to-pdf": return { pageSize: o.pageSize, margin: o.margin };
     case "page-numbers": return { position: o.position, start: o.start, format: o.format };
     case "watermark": return { png: await textToPng(o.wmText.trim() || "·"), opacity: o.opacity, diagonal: o.diagonal };
-    case "compress-pdf": return { level: o.level };
+    case "compress-pdf": return o.compressMode === "target" ? { level: o.level, targetMb: o.targetMb } : { level: o.level };
     case "protect-pdf":
     case "unlock-pdf": return { password: o.password };
     case "ocr-pdf": return { lang: o.ocrLang };
@@ -89,6 +93,7 @@ export function optionsReady(slug: ToolSlug, o: UiOptions): boolean {
   if (slug === "remove-pages" || slug === "extract-pages") return o.pages.trim() !== "";
   if (slug === "watermark") return o.wmText.trim() !== "";
   if (slug === "redact-pdf") return o.redactWords.trim() !== "" || o.redactEmails || o.redactPhones || o.redactIds;
+  if (slug === "compress-pdf" && o.compressMode === "target") return Number.isFinite(o.targetMb) && o.targetMb > 0;
   if (slug === "protect-pdf") return o.password.length >= 4 && o.password === o.confirm;
   return true;
 }
@@ -104,6 +109,9 @@ const labels = {
     diagonal: "مائل على الصفحة", none: "بلا", small: "صغير", large: "كبير",
     level: "مستوى الضغط", extreme: "أقصى ضغط", recommended: "موصى به", low: "جودة عالية",
     levelHelp: { extreme: "أصغر حجم، وجودة صور أقل.", recommended: "توازن جيد بين الحجم والجودة.", low: "ضغط خفيف وجودة طباعة." },
+    compressBy: "طريقة الضغط", byLevel: "حسب المستوى", byTarget: "إلى حجم محدد",
+    targetMb: "أقصى حجم للملف (ميجابايت)",
+    targetHelp: "اكتب الحجم المسموح في منصة الجامعة أو البريد. نختار أوضح نسخة لا تتجاوزه، ويُطبَّق على كل ملف.",
     password: "كلمة المرور", confirm: "تأكيد كلمة المرور", pwHelp: "4 أحرف على الأقل.", mismatch: "كلمتا المرور غير متطابقتين.",
     unlockHelp: "اتركها فارغة إن كان الملف يُفتح دون كلمة مرور ويمنع النسخ أو الطباعة فقط.",
     docLang: "لغة المستند", ar: "العربية", en: "الإنجليزية", both: "العربية والإنجليزية",
@@ -123,6 +131,9 @@ const labels = {
     diagonal: "Diagonal across page", none: "None", small: "Small", large: "Large",
     level: "Compression", extreme: "Extreme", recommended: "Recommended", low: "High quality",
     levelHelp: { extreme: "Smallest file, lower image quality.", recommended: "Good balance of size and quality.", low: "Light compression, print quality." },
+    compressBy: "Compress by", byLevel: "Level", byTarget: "Target size",
+    targetMb: "Maximum file size (MB)",
+    targetHelp: "Enter the upload limit of your course portal or email. You get the sharpest version under it, for each file.",
     password: "Password", confirm: "Confirm password", pwHelp: "At least 4 characters.", mismatch: "Passwords don't match.",
     unlockHelp: "Leave empty if the file opens without a password and only blocks copying or printing.",
     docLang: "Document language", ar: "Arabic", en: "English", both: "Arabic + English",
@@ -295,10 +306,28 @@ export function ToolOptions({ slug, value, onChange, locale, t }: {
       );
     case "compress-pdf":
       return (
-        <Field label={L.level} help={L.levelHelp[value.level]}>
-          <Segmented value={value.level} onChange={(v) => set("level", v)}
-            items={[{ value: "extreme", label: L.extreme }, { value: "recommended", label: L.recommended }, { value: "low", label: L.low }]} />
-        </Field>
+        <div className="space-y-4">
+          <Field label={L.compressBy}>
+            <Segmented value={value.compressMode} onChange={(v) => set("compressMode", v)}
+              items={[{ value: "level", label: L.byLevel }, { value: "target", label: L.byTarget }]} />
+          </Field>
+          {value.compressMode === "level" ? (
+            <Field label={L.level} help={L.levelHelp[value.level]}>
+              <Segmented value={value.level} onChange={(v) => set("level", v)}
+                items={[{ value: "extreme", label: L.extreme }, { value: "recommended", label: L.recommended }, { value: "low", label: L.low }]} />
+            </Field>
+          ) : (
+            <Field label={L.targetMb} help={L.targetHelp}>
+              <div className="space-y-2">
+                <input type="number" min={0.1} max={2000} step={0.1} dir="ltr" inputMode="decimal" aria-label={L.targetMb}
+                  className={input} value={Number.isFinite(value.targetMb) ? value.targetMb : ""}
+                  onChange={(e) => set("targetMb", e.target.valueAsNumber)} />
+                <Segmented value={value.targetMb} onChange={(v) => set("targetMb", v)}
+                  items={[1, 2, 5, 10].map((mb) => ({ value: mb, label: `${mb} MB` }))} />
+              </div>
+            </Field>
+          )}
+        </div>
       );
     case "protect-pdf":
       return (
