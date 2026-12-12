@@ -24,7 +24,7 @@ from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Cm, Pt
+from docx.shared import Cm, Pt, RGBColor
 from pydantic import BaseModel
 
 from .arabic_text import Line, is_arabic, line_from_raw
@@ -47,10 +47,10 @@ class PdfToWordOptions(BaseModel):
 # ------------------------------------------------------------ docx helpers --
 
 def _set_rtl(paragraph, rtl: bool) -> None:
-    ppr = paragraph._p.get_or_add_pPr()
+    # A right-to-left paragraph starts at the right by itself; an explicit jc="right" means
+    # "end" to LibreOffice and some Word versions, which pushed short Arabic lines to the left.
     if rtl:
-        ppr.append(OxmlElement("w:bidi"))
-        paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        paragraph._p.get_or_add_pPr().append(OxmlElement("w:bidi"))
 
 
 def _add_run(paragraph, text: str, *, rtl: bool, bold: bool = False, size: float | None = None) -> None:
@@ -74,9 +74,11 @@ def _add_run(paragraph, text: str, *, rtl: bool, bold: bool = False, size: float
         rpr.append(OxmlElement("w:rtl"))
 
 
-def _paragraph(doc, text: str, *, rtl: bool, bold=False, size=None, style=None):
+def _paragraph(doc, text: str, *, rtl: bool, bold=False, size=None, style=None, center=False):
     p = doc.add_paragraph(style=style)
     _set_rtl(p, rtl)
+    if center:
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     _add_run(p, text, rtl=rtl, bold=bold, size=size)
     return p
 
@@ -229,27 +231,34 @@ def _write_text_page(doc, page: pymupdf.Page, body_size: float) -> None:
     elements.sort(key=lambda e: e[0])
     for _, kind, item in elements:
         if kind == "para":
-            _write_paragraph(doc, item, body_size)
+            _write_paragraph(doc, item, body_size, page.rect.width)
         elif kind == "table":
             _write_table(doc, page, item)
         else:
             _write_image(doc, page, *item)
 
 
-def _write_paragraph(doc, para: list[Line], body_size: float) -> None:
+def _centered(para: list[Line], page_width: float) -> bool:
+    """Short lines sitting on the page's middle (cover pages, titles) were centred."""
+    mid = page_width / 2
+    return all(abs((ln.bbox[0] + ln.bbox[2]) / 2 - mid) < page_width * 0.03 and ln.bbox[2] - ln.bbox[0] < page_width * 0.6
+               for ln in para)
+
+
+def _write_paragraph(doc, para: list[Line], body_size: float, page_width: float) -> None:
     text = " ".join(line.text for line in para)
     rtl = _text_rtl(text)
     size = para[0].size
     bold = all(line.bold for line in para)
     if size >= body_size * 1.6 and len(text) < 150:
-        style, size = "Heading 1", None
+        style = "Heading 1"
     elif size >= body_size * 1.25 and len(text) < 200:
-        style, size = "Heading 2", None
+        style = "Heading 2"
     elif BULLET.match(text):
         style, text = "List Bullet", BULLET.sub("", text)
     else:
         style = None
-    _paragraph(doc, text, rtl=rtl, bold=bold, size=size, style=style)
+    _paragraph(doc, text, rtl=rtl, bold=bold, size=size, style=style, center=_centered(para, page_width))
 
 
 def _write_table(doc, page: pymupdf.Page, table) -> None:
@@ -270,8 +279,15 @@ def _write_table(doc, page: pymupdf.Page, table) -> None:
 
     word_table = doc.add_table(rows=len(grid), cols=len(grid[0]))
     word_table.style = "Table Grid"
+    word_table.autofit = False
     if rtl:  # first column on the right, as in the PDF
         word_table._tbl.tblPr.append(OxmlElement("w:bidiVisual"))
+    # Column widths as in the PDF (a narrow "page" column beside a wide "topic" one).
+    widths = [Pt(b - a) for a, b in zip(xs, xs[1:])]
+    for c, width in enumerate(reversed(widths) if rtl else widths):
+        word_table._tbl.tblGrid.gridCol_lst[c].w = width  # LibreOffice reads the grid
+        for cell in word_table.columns[c].cells:
+            cell.width = width  # Word reads the cells
     for r, row in enumerate(grid):
         # PDF cells are left→right; an RTL Word table's first column is the rightmost one.
         for c, (text, bold) in enumerate(reversed(row) if rtl else row):
@@ -338,8 +354,25 @@ def run(inputs: list[Path], workdir: Path, opts: PdfToWordOptions) -> list[Path]
         normal.font.name = FONT
         normal.font.size = Pt(12)
         normal.element.rPr.rFonts.set(qn("w:cs"), FONT)
+        normal.paragraph_format.space_after = Pt(4)
+        normal.paragraph_format.line_spacing = 1.0
+        # Headings keep the PDF's size and black ink, not the Word theme's blue.
+        for name in ("Heading 1", "Heading 2"):
+            heading = doc.styles[name]
+            heading.font.name = FONT
+            heading.font.color.rgb = RGBColor(0, 0, 0)
+            heading.element.rPr.rFonts.set(qn("w:cs"), FONT)
+            heading.paragraph_format.space_before = Pt(8)
+            heading.paragraph_format.space_after = Pt(4)
+        # Page size and side margins from the PDF, so lines wrap where they did there.
+        text_pages = [p for p, s in zip(pdf, scanned) if not s]
+        boxes = [ln.bbox for p in text_pages for ln in _lines_in(p)]
+        first = text_pages[0].rect if text_pages else pdf[0].rect
+        side = lambda v: max(Cm(1), min(Pt(v), Cm(3)))
         for section in doc.sections:
-            section.left_margin = section.right_margin = Cm(2)
+            section.page_width, section.page_height = Pt(first.width), Pt(first.height)
+            section.left_margin = side(min(b[0] for b in boxes)) if boxes else Cm(2)
+            section.right_margin = side(first.width - max(b[2] for b in boxes)) if boxes else Cm(2)
             section.top_margin = section.bottom_margin = Cm(2)
 
         for index, page in enumerate(pdf):
