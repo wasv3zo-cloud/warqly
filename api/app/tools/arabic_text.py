@@ -35,12 +35,15 @@ class Line:
     bbox: tuple[float, float, float, float]
     size: float
     bold: bool
+    # Box of the visible glyphs only; `bbox` also covers edge spaces, which hide word gaps
+    # between pieces of a line that Word wrote separately.
+    ink: tuple[float, float, float, float] | None = None
 
 
 def _reverse_ltr_runs(seq: list[str]) -> list[str]:
     """In an RTL line sorted right→left, flip back numbers and Latin words (with their %, ., : …)."""
     attach = set("%$°")
-    inner = set(".,:/-+ ")
+    inner = set(".,:/-+ &'")
     out: list[str] = []
     i = 0
     while i < len(seq):
@@ -52,13 +55,57 @@ def _reverse_ltr_runs(seq: list[str]) -> list[str]:
         j = i
         while j < len(seq):
             s = seq[j]
-            nxt = seq[j + 1] if j + 1 < len(seq) else ""
+            # Separators stay in the run when Latin follows them, even several in a row (", ").
+            k = j
+            while k < len(seq) and seq[k] in inner:
+                k += 1
+            nxt = seq[k] if k < len(seq) else ""
             if _strong_ltr(s) or s in attach or (s in inner and nxt and (_strong_ltr(nxt) or nxt in attach)):
                 j += 1
             else:
                 break
-        out.extend(reversed(seq[i:j]))
+        run = seq[i:j]
+        # Brackets around a Latin run belong to it: "(Shepherd & Yeo, 2003)", not ")…(".
+        if out and out[-1] == ")" and j < len(seq) and seq[j] == "(":
+            run = [out.pop()] + run + ["("]
+            j += 1
+        out.extend(reversed(run))
         i = j
+    return out
+
+
+FATHATAN = "\u064b"
+
+
+def _fix_word_ligatures(glyphs: list) -> list:
+    """
+    Microsoft Word's PDF export misnames two pieces of Arabic, seen in its Arial output:
+    - the alef of a lam-alef ligature comes out as a zero-width fathatan before the lam
+      ("واًلستلام" for "والاستلام"); when a zero-width alef follows the lam instead, the
+      fathatan is real ("أولاً").
+    - a fathatan on a final alef comes out as a zero-width alef ("ثانياا" for "ثانيًا").
+    Glyphs are (char, bbox, size, bold); zero-width means the box has no width.
+    """
+    zero = lambda g: g[1][2] - g[1][0] < 0.01
+    out, i = [], 0
+    while i < len(glyphs):
+        g = glyphs[i]
+        nxt = glyphs[i + 1] if i + 1 < len(glyphs) else None
+        after = glyphs[i + 2] if i + 2 < len(glyphs) else None
+        if g[0] == FATHATAN and zero(g) and nxt and nxt[0] == "ل" and not zero(nxt):
+            if after and after[0] in ALEFS and zero(after):  # lam-alef + a real fathatan
+                out += [nxt, after, (FATHATAN, after[1], g[2], g[3])]
+                i += 3
+            else:  # the "fathatan" is the ligature's alef
+                out += [("ا", g[1], g[2], g[3]), nxt]
+                i += 2
+            continue
+        if g[0] == "ا" and zero(g) and nxt and nxt[0] == "ا" and not zero(nxt):
+            out.append((FATHATAN, g[1], g[2], g[3]))
+            i += 1
+            continue
+        out.append(g)
+        i += 1
     return out
 
 
@@ -72,11 +119,14 @@ def line_from_raw(raw_line: dict) -> Line | None:
 
     arabic = sum(is_arabic(c) for c, *_ in glyphs)
     latin = sum(c.isascii() and c.isalpha() for c, *_ in glyphs)
-    rtl = arabic > latin
+    # Any real Arabic makes the line right-to-left unless Latin clearly dominates: a citation like
+    # "النهائي (Shepherd & Yeo, 2003)" has more Latin letters but is still an Arabic sentence.
+    rtl = arabic > 0 and arabic * 3 >= latin
 
     # items: [sort_x, x0, x1, size, text, zero_width, is_mark]
     items: list[list] = []
     pending_alef: str | None = None
+    glyphs = _fix_word_ligatures(glyphs)
     for c, b, size, _ in glyphs:
         is_mark = unicodedata.category(c) == "Mn"
         zero = is_mark or b[2] - b[0] < 0.01
@@ -117,4 +167,5 @@ def line_from_raw(raw_line: dict) -> Line | None:
         return None
     sizes = [round(g[2], 1) for g in glyphs]
     bold = sum(g[3] for g in glyphs) > len(glyphs) / 2
-    return Line(text=text, rtl=rtl, bbox=tuple(raw_line["bbox"]), size=max(set(sizes), key=sizes.count), bold=bold)
+    ink = (min(g[1][0] for g in glyphs), min(g[1][1] for g in glyphs), max(g[1][2] for g in glyphs), max(g[1][3] for g in glyphs))
+    return Line(text=text, rtl=rtl, bbox=tuple(raw_line["bbox"]), size=max(set(sizes), key=sizes.count), bold=bold, ink=ink)

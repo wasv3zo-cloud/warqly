@@ -36,6 +36,7 @@ pymupdf.no_recommend_layout()  # silence an advert printed on every table search
 MAX_PAGES = 100
 FONT = "Arial"  # has Arabic glyphs on every Windows/Office install
 BULLET = re.compile(r"^\s*[•●▪◦‣\-–]\s*")
+NUMBERED = re.compile(r"^\s*\d{1,3}\s*[.)-]\s*\S")  # "1. …", "2) …": a list item starts a new paragraph
 
 
 class PdfToWordOptions(BaseModel):
@@ -117,6 +118,70 @@ def _lines_in(page: pymupdf.Page, clip=None) -> list[Line]:
     return lines
 
 
+def _join_fragments(lines: list[Line]) -> list[Line]:
+    """
+    Word often writes one visual line as several pieces (a list number, its dot, the text, a
+    closing bracket, a split name). Pieces on the same baseline and close together become one
+    line again, ordered right→left for Arabic, so "1" "." "الإنشاء…" stays "1. الإنشاء…".
+    """
+    def near(g, ln):
+        gx0, gy0 = min(f.bbox[0] for f in g), min(f.bbox[1] for f in g)
+        gx1, gy1 = max(f.bbox[2] for f in g), max(f.bbox[3] for f in g)
+        overlap = min(gy1, ln.bbox[3]) - max(gy0, ln.bbox[1])
+        gap = max(ln.bbox[0] - gx1, gx0 - ln.bbox[2])
+        return overlap > 0.6 * min(gy1 - gy0, ln.bbox[3] - ln.bbox[1]) and gap < 2 * ln.size
+
+    groups: list[list[Line]] = []
+    for ln in sorted(lines, key=lambda l: ((l.bbox[1] + l.bbox[3]) / 2, l.bbox[0])):
+        # A piece may bridge two groups (the middle of three pieces): merge them all.
+        hits = [g for g in groups[-4:] if near(g, ln)]
+        for g in hits[1:]:
+            hits[0].extend(g)
+            groups.remove(g)
+        if hits:
+            hits[0].append(ln)
+        else:
+            groups.append([ln])
+    groups.sort(key=lambda g: min(f.bbox[1] for f in g))
+    out = []
+    for g in groups:
+        rtl = any(f.rtl for f in g)
+        g.sort(key=lambda f: -f.bbox[2] if rtl else f.bbox[0])
+        text = g[0].text
+        for prev, f in zip(g, g[1:]):
+            a, b = prev.ink or prev.bbox, f.ink or f.bbox
+            gap = (a[0] - b[2]) if rtl else (b[0] - a[2])
+            space = gap > 0.18 * f.size or (text[-1:] in ".:" and f.text[:1].isalpha())
+            text += (" " if space else "") + f.text
+        main = max(g, key=lambda f: f.bbox[2] - f.bbox[0])
+        bbox = (min(f.bbox[0] for f in g), min(f.bbox[1] for f in g), max(f.bbox[2] for f in g), max(f.bbox[3] for f in g))
+        out.append(Line(text=text, rtl=rtl, bbox=bbox, size=max(f.size for f in g), bold=main.bold))
+    return out
+
+
+def _grid(table) -> tuple[list[float], list[float]]:
+    """
+    The table's real column and row edges. Word draws each cell border as a thin filled box,
+    which the table finder reads as extra hair-thin columns and rows (a 2-column table came out
+    with 6); edges closer than a few points are one edge.
+    """
+    def edges(values, lo, hi):
+        clusters: list[list[float]] = []
+        for v in sorted(values):
+            if clusters and v - clusters[-1][0] <= 14:
+                clusters[-1].append(v)
+            else:
+                clusters.append([v])
+        # Inner edges sit mid-border; the outer ones are the table's own box.
+        mids = [(c[0] + c[-1]) / 2 for c in clusters]
+        return [lo] + mids[1:-1] + [hi] if len(mids) > 1 else [lo, hi]
+    cells = [c for row in table.rows for c in row.cells if c]
+    x0, y0, x1, y1 = table.bbox
+    xs = edges([c[0] for c in cells] + [c[2] for c in cells], x0, x1)
+    ys = edges([c[1] for c in cells] + [c[3] for c in cells], y0, y1)
+    return xs, ys
+
+
 def _group_paragraphs(lines: list[Line]) -> list[list[Line]]:
     """Joins consecutive lines into paragraphs; breaks on bullets, size changes and large gaps."""
     paragraphs: list[list[Line]] = []
@@ -125,7 +190,7 @@ def _group_paragraphs(lines: list[Line]) -> list[list[Line]]:
             prev = paragraphs[-1][-1]
             gap = line.bbox[1] - prev.bbox[3]
             same_style = abs(line.size - prev.size) < 0.6 and line.bold == prev.bold
-            if same_style and 0 <= gap < prev.size * 0.9 and not BULLET.match(line.text):
+            if same_style and 0 <= gap < prev.size * 0.9 and not BULLET.match(line.text) and not NUMBERED.match(line.text):
                 paragraphs[-1].append(line)
                 continue
         paragraphs.append([line])
@@ -151,7 +216,7 @@ def _write_text_page(doc, page: pymupdf.Page, body_size: float) -> None:
     for t, rect in zip(tables, table_rects):
         elements.append((rect.y0, "table", t))
 
-    lines = [ln for ln in _lines_in(page) if not any(_inside(r, ln.bbox) for r in table_rects)]
+    lines = _join_fragments([ln for ln in _lines_in(page) if not any(_inside(r, ln.bbox) for r in table_rects)])
     for para in _group_paragraphs(lines):
         elements.append((para[0].bbox[1], "para", para))
 
@@ -188,26 +253,32 @@ def _write_paragraph(doc, para: list[Line], body_size: float) -> None:
 
 
 def _write_table(doc, page: pymupdf.Page, table) -> None:
-    rows = table.rows
-    ncols = max(len(r.cells) for r in rows)
-    first_row_text = " ".join(" ".join(ln.text for ln in _lines_in(page, c)) for c in rows[0].cells if c)
-    rtl = _text_rtl(first_row_text)
+    xs, ys = _grid(table)
+    # Text of each grid cell, top row first, left column first; rows with no text at all
+    # (left over from the border boxes) are dropped.
+    grid = []
+    for y0, y1 in zip(ys, ys[1:]):
+        row = []
+        for x0, x1 in zip(xs, xs[1:]):
+            lines = _join_fragments(_lines_in(page, pymupdf.Rect(x0, y0, x1, y1)))
+            row.append((" ".join(ln.text for ln in lines), all(ln.bold for ln in lines) if lines else False))
+        if any(text for text, _ in row):
+            grid.append(row)
+    if not grid:
+        return
+    rtl = _text_rtl(" ".join(text for row in grid for text, _ in row))
 
-    word_table = doc.add_table(rows=len(rows), cols=ncols)
+    word_table = doc.add_table(rows=len(grid), cols=len(grid[0]))
     word_table.style = "Table Grid"
     if rtl:  # first column on the right, as in the PDF
         word_table._tbl.tblPr.append(OxmlElement("w:bidiVisual"))
-    for r, row in enumerate(rows):
+    for r, row in enumerate(grid):
         # PDF cells are left→right; an RTL Word table's first column is the rightmost one.
-        cells = list(reversed(row.cells)) if rtl else list(row.cells)
-        for c, cell_rect in enumerate(cells):
-            if not cell_rect:
-                continue
-            text = " ".join(ln.text for ln in _lines_in(page, pymupdf.Rect(cell_rect)))
+        for c, (text, bold) in enumerate(reversed(row) if rtl else row):
             target = word_table.cell(r, c).paragraphs[0]
             cell_rtl = _text_rtl(text) or rtl
             _set_rtl(target, cell_rtl)
-            _add_run(target, text, rtl=cell_rtl, bold=(r == 0))
+            _add_run(target, text, rtl=cell_rtl, bold=bold or r == 0)
     doc.add_paragraph()
 
 
