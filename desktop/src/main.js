@@ -12,6 +12,7 @@
  */
 const { app, BrowserWindow, ipcMain, shell, dialog, session, Tray, Menu, screen, Notification, globalShortcut } = require("electron");
 const { spawn } = require("node:child_process");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { freePort, startStaticServer, waitForHealth } = require("./server");
@@ -66,7 +67,7 @@ function runtimeEnv() {
   };
 }
 
-function startApi(port, uiOrigin) {
+function startApi(port, uiOrigin, key) {
   const dataDir = path.join(app.getPath("userData"), "data");
   // Files are temporary: clear anything left over from the previous session.
   fs.rmSync(path.join(dataDir, "files"), { recursive: true, force: true });
@@ -78,6 +79,8 @@ function startApi(port, uiOrigin) {
     PORT: String(port),
     DATA_DIR: dataDir,
     CORS_ORIGINS: uiOrigin,
+    ACCESS_KEY: key,
+    MAX_MB: "500",
     RETENTION_MINUTES: "15",
     WORKERS: "2",
     PYTHONUNBUFFERED: "1",
@@ -350,7 +353,9 @@ async function handleQuick(tool, files) {
     setTimeout(() => { radial.busy = false; radial.hide(); }, 1400);
   } catch (err) {
     radial.busy = false;
-    radialState("error", "تعذّرت المعالجة. افتح الأداة لمعرفة السبب.");
+    radialState("error", /toolUnavailable/.test(err.message) && quick.slug === "office-to-pdf"
+      ? "يحتاج LibreOffice المجاني: ثبّته من libreoffice.org ثم أعد تشغيل ورقة"
+      : "تعذّرت المعالجة. افتح الأداة لمعرفة السبب.");
   }
 }
 
@@ -397,8 +402,9 @@ app.whenReady().then(async () => {
     const [uiPort, apiPort] = await Promise.all([freePort(), freePort()]);
     const uiUrl = await startStaticServer(paths.web, uiPort);
     uiBase = uiUrl;
-    config.apiUrl = `http://127.0.0.1:${apiPort}`;
-    startApi(apiPort, uiUrl);
+    const key = crypto.randomBytes(24).toString("hex");  // part of the address: the engine refuses requests without it
+    config.apiUrl = `http://127.0.0.1:${apiPort}/${key}`;
+    startApi(apiPort, uiUrl, key);
     await waitForHealth(`${config.apiUrl}/health`, 60_000);
     createWindow(uiUrl);
     createTray();

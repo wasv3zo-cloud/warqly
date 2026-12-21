@@ -37,6 +37,11 @@ class Settings:
     cors_origins: list[str] = field(
         default_factory=lambda: _list(os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"))
     )
+    # Desktop: a secret the app makes at every start. Requests must begin with "/<key>/", so other
+    # programs and web pages on the computer can't drive the engine. Empty = no key (web server).
+    access_key: str = os.getenv("ACCESS_KEY", "")
+    # Desktop: one size limit for every tool instead of the website's per-tool ones. 0 = per tool.
+    max_mb: int = int(os.getenv("MAX_MB", "0"))
     # Optional explicit paths when the programs are not on PATH (typical on Windows).
     gs_path: str = os.getenv("GS_PATH", "")
     soffice_path: str = os.getenv("SOFFICE_PATH", "")

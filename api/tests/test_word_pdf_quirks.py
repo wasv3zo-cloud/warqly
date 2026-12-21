@@ -1,12 +1,12 @@
 """Regressions from a Word-exported Arabic assignment: see pdf_to_word / arabic_text."""
 from types import SimpleNamespace
 
-from app.tools.arabic_text import FATHATAN, Line, _fix_word_ligatures, _reverse_ltr_runs
+from app.tools.arabic_text import FATHATAN, Line, Style, _fix_word_ligatures, _reverse_ltr_runs
 from app.tools.pdf_to_word import _grid, _join_fragments
 
 
 def g(c, x0, x1):
-    return (c, (x0, 0, x1, 10), 12, False)
+    return (c, (x0, 0, x1, 10), 12, Style())
 
 
 def text(glyphs):
@@ -45,5 +45,19 @@ def test_border_boxes_are_not_columns():
     # Word's cell borders read as hair-thin columns: 54|59 … 135|141|146 … 535 is two columns.
     xs = [54, 59, 135, 141, 146, 535]
     table = SimpleNamespace(bbox=(54, 100, 541, 200), rows=[SimpleNamespace(cells=[(a, 100, b, 200) for a, b in zip(xs, xs[1:])])])
-    cols, rows = _grid(table)
+    cols, rows = _grid(table, x_centers=[100, 300], y_centers=[150])
     assert len(cols) == 3 and len(rows) == 2
+
+
+def test_narrow_rows_with_text_stay_separate():
+    # Rows 13 points high are real rows when text sits in each.
+    ys = [100, 113, 126, 139]
+    table = SimpleNamespace(bbox=(0, 100, 200, 139), rows=[SimpleNamespace(cells=[(0, a, 200, b)]) for a, b in zip(ys, ys[1:])])
+    assert _grid(table, x_centers=[100], y_centers=[106, 119, 132])[1] == ys
+
+
+def test_bold_label_keeps_its_own_run():
+    bold, plain = Style(bold=True), Style()
+    runs = _join_fragments([Line("الخلاصة:", True, (400, 0, 460, 12), 11, True, runs=[("الخلاصة:", bold)]),
+                            Line("تحقق الإدارة", True, (300, 0, 398, 12), 11, False, runs=[("تحقق الإدارة", plain)])])[0].runs
+    assert runs == [("الخلاصة: ", bold), ("تحقق الإدارة", plain)]

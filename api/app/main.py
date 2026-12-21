@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hmac
 import logging
 from datetime import timedelta
 from pathlib import Path
@@ -69,6 +70,25 @@ app.add_middleware(
     allow_headers=["Content-Type"],
     expose_headers=["Content-Disposition"],
 )
+
+
+class AccessKey:
+    """Lets a request through only when its path starts with the secret key, which it then removes."""
+
+    def __init__(self, app, key: str):
+        self.app, self.prefix = app, f"/{key}/"
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            head, path = scope["path"][:len(self.prefix)], scope["path"][len(self.prefix) - 1:]
+            if not hmac.compare_digest(head.encode(), self.prefix.encode()):
+                return await Response(status_code=403)(scope, receive, send)
+            scope = {**scope, "path": path, "raw_path": path.encode()}
+        await self.app(scope, receive, send)
+
+
+if settings.access_key:
+    app.add_middleware(AccessKey, key=settings.access_key)  # added last = runs first
 
 
 def get_db():
@@ -126,7 +146,7 @@ def health() -> dict:
         "ok": True,
         "tools": {
             slug: ToolInfo(available=t.is_available(), extensions=list(t.extensions),
-                           max_files=t.max_files, max_mb=t.max_mb)
+                           max_files=t.max_files, max_mb=settings.max_mb or t.max_mb)
             for slug, t in TOOLS.items()
         },
     }
@@ -161,7 +181,7 @@ def upload_files(task_id: str, files: list[UploadFile] = File(...), db: Session 
         if ext not in tool.extensions:
             raise HTTPException(400, "wrongType")
         size = upload.size or 0
-        if size > tool.max_mb * 1024 * 1024:
+        if size > (settings.max_mb or tool.max_mb) * 1024 * 1024:
             raise HTTPException(413, "tooLarge")
         if ext == ".pdf" and upload.file.read(5) != b"%PDF-":  # cheap content check, not just the name
             raise HTTPException(400, "wrongType")

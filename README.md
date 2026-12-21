@@ -4,7 +4,7 @@
 Offline, Arabic-first PDF toolkit for Windows: a desktop app (Electron) around a local
 processing engine (FastAPI + PyMuPDF/pikepdf/Ghostscript/Tesseract) and a Next.js interface.
 
-## الأدوات (28)
+## الأدوات (27)
 - **ترتيب وتحرير:** دمج، تقسيم، حذف/استخراج/ترتيب الصفحات، تدوير، ترقيم، علامة مائية، تعديل، قص، تعبئة النماذج
 - **تحويل:** صور ↔ PDF، Office إلى PDF، PDF إلى Word / Excel / PowerPoint / JPG / PDF/A، HTML إلى PDF
 - **تحسين وحماية:** ضغط، حماية، فك القفل، OCR (عربي/إنجليزي)، إصلاح، توقيع، تنقيح، مقارنة ملفين

@@ -14,10 +14,26 @@ class OfficeOptions(BaseModel):
     pass
 
 
+def _registry_path() -> str:
+    """Where LibreOffice's installer says it put itself, for installs outside Program Files."""
+    try:
+        import winreg
+    except ImportError:  # not Windows
+        return ""
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
+            try:
+                with winreg.OpenKey(hive, r"SOFTWARE\LibreOffice\UNO\InstallPath", 0, winreg.KEY_READ | view) as key:
+                    return str(Path(winreg.QueryValue(key, None)) / "soffice.exe")
+            except OSError:
+                continue
+    return ""
+
+
 def soffice() -> str | None:
     return find_program(
-        settings.soffice_path, "soffice", "libreoffice",
-        windows_dirs=("Program Files/LibreOffice/program/soffice.exe",),
+        settings.soffice_path or _registry_path(), "soffice", "libreoffice",
+        windows_dirs=("Program Files*/LibreOffice*/program/soffice.exe",),
     )
 
 
