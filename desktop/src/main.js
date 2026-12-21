@@ -111,7 +111,8 @@ function startApi(port, uiOrigin, key) {
   });
 }
 
-function createWindow(uiUrl) {
+/** The main window: made when first needed, let go some minutes after it was closed. */
+function createWindow(slug) {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 860,
@@ -132,7 +133,7 @@ function createWindow(uiUrl) {
   mainWindow.setMenu(null);
 
   // Stay inside the app; real web links (e.g. libreoffice.org) open in the browser.
-  const origin = new URL(uiUrl).origin;
+  const origin = new URL(uiBase).origin;
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url) && !url.startsWith(origin)) shell.openExternal(url);
     return { action: "deny" };
@@ -144,11 +145,27 @@ function createWindow(uiUrl) {
     }
   });
 
-  mainWindow.once("ready-to-show", () => { if (!["--hidden", "--quick", "--radial"].some((a) => process.argv.includes(a))) mainWindow.show(); });
+  mainWindow.once("ready-to-show", () => mainWindow?.show());
   // Closing keeps Waraqa in the tray; "خروج" in the tray menu really quits.
-  mainWindow.on("close", (e) => { if (!app.isQuitting) { e.preventDefault(); mainWindow.hide(); } });
-  mainWindow.on("closed", () => (mainWindow = null));
-  mainWindow.loadURL(`${uiUrl}/ar/`);
+  // The hidden page keeps its work for a while, then its memory goes back to the system.
+  let letGo;
+  mainWindow.on("close", (e) => {
+    if (app.isQuitting) return;
+    e.preventDefault();
+    mainWindow.hide();
+    clearTimeout(letGo);
+    const after = Number(process.env.WARAQA_KEEP_MS) || 5 * 60_000;
+    const free = async () => {
+      const busy = await mainWindow?.webContents.executeJavaScript('!!document.querySelector("[aria-busy=true]")').catch(() => false);
+      if (!mainWindow || mainWindow.isVisible()) return;
+      if (busy) letGo = setTimeout(free, after);  // still converting a file
+      else mainWindow.destroy();
+    };
+    letGo = setTimeout(free, after);
+  });
+  mainWindow.on("show", () => clearTimeout(letGo));
+  mainWindow.on("closed", () => { clearTimeout(letGo); mainWindow = null; });
+  mainWindow.loadURL(`${uiBase}/ar/${slug ? `${slug}/` : ""}`);
 }
 
 function showLoading() {
@@ -205,7 +222,8 @@ function menuFor(files) {
 let menuFiles = [];  // files the menu was opened on from Explorer
 
 function showMain(slug) {
-  if (!mainWindow) return;
+  if (!uiBase) return;  // still starting up
+  if (!mainWindow) return createWindow(slug);
   if (slug) mainWindow.loadURL(`${uiBase}/ar/${slug}/`);
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
@@ -412,7 +430,7 @@ app.whenReady().then(async () => {
     config.apiUrl = `http://127.0.0.1:${apiPort}/${key}`;
     startApi(apiPort, uiUrl, key);
     await waitForHealth(`${config.apiUrl}/health`, 60_000);
-    createWindow(uiUrl);
+    if (!["--hidden", "--quick", "--radial"].some((a) => process.argv.includes(a)) && !mainWindow) createWindow();
     createTray();
     radial.webContents.once("did-finish-load", () => takeArgs(process.argv));  // started from the right-click menu
   } catch (err) {

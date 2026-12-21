@@ -16,7 +16,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, test) => { for (let i = 0; i < 150; i++) { const v = await test(); if (v) return v; await wait(200); } throw new Error(`timed out: ${what}`); };
 
 (async () => {
-  const app = await electron.launch({ executablePath: process.env.ELECTRON, args: [...args, "--hidden"], env: process.env });
+  const app = await electron.launch({ executablePath: process.env.ELECTRON, args: [...args, "--hidden"], env: { ...process.env, WARAQA_KEEP_MS: "1500" } });
   const menu = await until("quick menu page", () => app.windows().find((w) => w.url().endsWith("radial.html")));
   const labels = (sel) => menu.locator(sel).evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
   await wait(1000);
@@ -55,10 +55,20 @@ const until = async (what, test) => { for (let i = 0; i < 150; i++) { const v = 
   await menu.locator(".cat").first().dispatchEvent("click");
   await wait(600);
   await menu.locator('.svc[aria-label="توقيع"]').dispatchEvent("click");
-  const main = app.windows().find((w) => w.url().startsWith("http"));
+  const mainPage = () => app.windows().find((w) => w.url().startsWith("http"));
+  const main = await until("main window, made only now", mainPage);
   await until("signing page", () => main.url().includes("sign-pdf"));
   await main.locator("[data-run]").waitFor();
   console.log("ok   sign opens with the file loaded");
+
+  // Closed, the window gives its memory back; opening it again works.
+  const count = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+  const before = await count();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("http")).close());
+  await until("closed window let go", async () => (await count()) === before - 1);
+  again("--open");
+  await until("window back", mainPage);
+  console.log("ok   closed window is let go and comes back");
   app.process().kill();
   process.exit(0);
 })().catch((e) => { console.log("FAIL", e.message); process.exit(1); });

@@ -261,7 +261,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
   );
 
   return (
-    <section {...(editor ? {} : dropHandlers)} className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[1fr_340px]">
+    <section {...(editor ? {} : dropHandlers)} aria-busy={busy} className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[1fr_340px]">
       {picker}
       <div className={`rounded-[10px] p-1 transition-shadow ${dragging ? "ring-2 ring-marker" : ""}`}>
         {editor ? (

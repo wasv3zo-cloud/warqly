@@ -1,14 +1,17 @@
 """Arabic text and tables as different programs write them into PDFs."""
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
+import docx
 import pymupdf
 import pytest
 
 from app.tools.arabic_text import FATHATAN, Glyph, Style, _attach, _line, lines_on
 from app.tools.base import ToolUserError
 from app.tools.pdf_more import RedactOptions, _fold, redact
-from app.tools.pdf_to_word import _grid
+from app.tools.pdf_to_word import run as pdf_to_word
+from app.tools.pdf_to_word import PdfToWordOptions, _grid
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SENTENCES = [
@@ -29,11 +32,8 @@ SENTENCES = [
 
 @pytest.mark.parametrize("name", ["chrome", "chrome_kufi", "libreoffice"])
 def test_sentences_read_exactly(name):
-    expected = list(SENTENCES)
-    if name == "libreoffice":  # it draws this tanween without saying which vowel it is
-        expected[9] = expected[9].replace("كاملةً", "كاملة")
     with pymupdf.open(FIXTURES / f"{name}.pdf") as doc:
-        assert [line.text for page in doc for line in lines_on(page)] == expected
+        assert [line.text for page in doc for line in lines_on(page)] == SENTENCES
 
 
 def word(*letters):
@@ -85,3 +85,44 @@ def test_redaction_removes_the_words(name, phrase, tmp_path):
 def test_redaction_refuses_when_a_word_is_missing(tmp_path):
     with pytest.raises(ToolUserError, match="someNotFound"):
         redact([FIXTURES / "chrome.pdf"], tmp_path, RedactOptions(words="الالتزام\nكلمة ليست هنا"))
+
+
+@pytest.mark.parametrize("name", ["chrome_dots", "chrome_reem", "libreoffice_dots"])
+def test_fonts_that_draw_dots_apart(name):
+    """Newer Noto fonts draw "ز" as a body and a dot, neither with a name: "جامعة" used to come out as "حامعه"."""
+    with pymupdf.open(FIXTURES / f"{name}.pdf") as doc:
+        text = " ".join(line.text for page in doc for line in lines_on(page))
+    for sentence in [*SENTENCES, "تفتقر المنشأة إلى خطة قابلة للتنفيذ، ويقتضي ذلك تقييمًا شاملًا",
+                     "جامعة الملك عبدالعزيز · كلية الآداب والعلوم الإنسانية"]:
+        assert sentence in text
+
+
+def test_report_keeps_its_parts(tmp_path):
+    """Contents page, bullets, tinted box, diagram, caption, footer: each as Word's own."""
+    [out] = pdf_to_word([FIXTURES / "report.pdf"], tmp_path, PdfToWordOptions())
+    doc = docx.Document(out)
+    texts = [p.text for p in doc.paragraphs]
+    xml = doc.element.xml
+    assert "مقدمة التقرير\t1" in texts
+    assert [p.text for p in doc.paragraphs if p.style.name == "List Bullet"] == ["توحيد الإجراءات في مكتبة واحدة", "رقمنة سجلات الصيانة خلال ثلاثة أشهر"]
+    assert re.search('w:fill="F[01]F[345]F[789]"', xml)
+    assert len(doc.inline_shapes) == 1 and "البناء والترحيل" in xml.split("descr=")[1].split(">")[0]
+    assert not any("البناء والترحيل" in t for t in texts)  # not spilled as loose lines too
+    assert "الشكل 1: هيكل تقسيم العمل للمشروع" in texts
+    assert "تقرير تجريبي · منصة إدارة المحتوى" in doc.sections[0].footer.paragraphs[0].text
+    assert "PAGE" in doc.sections[0].footer._element.xml and not any("تقرير تجريبي" in t for t in texts)
+    assert [[c.text for c in r.cells] for r in doc.tables[0].rows][1] == ["سرعة الإنجاز", "12.5%"]
+    assert len(doc.tables) == 1
+
+
+def test_merged_cells_keep_their_words(tmp_path):
+    with pymupdf.open() as pdf:
+        page = pdf.new_page()
+        for rect in [(72, 100, 270, 130), (270, 100, 480, 130), (72, 130, 270, 160), (270, 130, 480, 160), (72, 160, 480, 190)]:
+            page.draw_rect(rect)
+        for x, y, text in [(80, 120, "Tool"), (280, 120, "Use"), (80, 150, "Asana"), (280, 150, "Tasks"), (80, 180, "A note that runs across the whole width of the table")]:
+            page.insert_text((x, y), text)
+        pdf.save(tmp_path / "merged.pdf")
+    [out] = pdf_to_word([tmp_path / "merged.pdf"], tmp_path, PdfToWordOptions())
+    rows = [[c.text for c in r.cells] for r in docx.Document(out).tables[0].rows]
+    assert rows == [["Tool", "Use"], ["Asana", "Tasks"], ["A note that runs across the whole width of the table"] * 2]

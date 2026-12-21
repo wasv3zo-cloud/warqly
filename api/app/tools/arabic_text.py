@@ -5,7 +5,8 @@ A PDF stores drawn shapes at positions, not sentences, and every program names t
 way: Word calls some lam-alefs "lam + fathatan", Chrome and LibreOffice draw a letter's vowel
 separately or give the letter no width, brackets are named by meaning or by shape. So:
 
-  1. every drawn glyph is taken from MuPDF's drawing trace, which knows its true width and which
+  0. where the file spells out what a group of glyphs means, that is used (`pdf_names`);
+  1. every other drawn glyph is taken from MuPDF's drawing trace, which knows its true width and which
      letters one glyph stands for ("ﻻ" = ل + ا, "ﷲ" …);
   2. glyphs without width (vowels, the alef half of a lam-alef) join the letter they sit on;
   3. each line is read from right to left, and embedded left-to-right runs (numbers, Latin
@@ -19,6 +20,8 @@ from dataclasses import dataclass, field
 from itertools import groupby
 
 import pymupdf
+
+from .pdf_names import actual_text
 
 ALEFS = "اأإآ"
 FATHATAN = "\u064b"
@@ -67,6 +70,7 @@ class Glyph:
     y1: float
     base: float  # baseline
     style: Style
+    sure: bool = False  # the file itself spells out these letters: nothing to work out
 
     @property
     def middle(self) -> float:
@@ -93,11 +97,37 @@ def _style(span: dict) -> Style:
 
 def _drawn(page: pymupdf.Page) -> list[Glyph]:
     glyphs: list[Glyph] = []
-    for span in page.get_texttrace():
-        if abs(span["dir"][1]) > 0.1:  # slanted or vertical text: see `lines_on`
-            continue
+    trace = page.get_texttrace()
+    drawn, named = actual_text(page)
+    if drawn != sum(ch[1] != -1 for span in trace for ch in span["chars"]):
+        named = []  # not the glyphs we see: don't guess
+    spelled: dict[int, tuple[int, str]] = {}  # glyph → the first glyph of its group, the group's letters
+    for start, end, text in named:
+        if start not in spelled and text.strip():
+            spelled.update(dict.fromkeys(range(start, end), (start, text)))
+    n, group, group_at = -1, None, -1
+    for span in trace:
+        level = abs(span["dir"][1]) <= 0.1  # slanted or vertical text: see `lines_on`
         style = _style(span)
         for code, gid, origin, box in span["chars"]:
+            n += gid != -1
+            if not level:
+                continue
+            if n in spelled:
+                if gid == -1:
+                    continue
+                start, text = spelled[n]
+                if group_at != start:
+                    group, group_at = Glyph(text, box[0], box[2], box[1], box[3], origin[1], style, True), start
+                    glyphs.append(group)
+                elif box[2] - box[0] >= 0.01:  # the letter's body; its dots have no width
+                    empty = group.x1 - group.x0 < 0.01
+                    group.x0, group.x1 = (box[0], box[2]) if empty else (min(group.x0, box[0]), max(group.x1, box[2]))
+                    group.y0, group.y1, group.base = (box[1], box[3], origin[1]) if empty else (group.y0, group.y1, group.base)
+                elif group.x1 - group.x0 < 0.01:  # so far only dots: stand where the body, drawn last, stands
+                    group.x0 = group.x1 = box[0]
+                    group.y0, group.y1, group.base = box[1], box[3], origin[1]
+                continue
             c = "" if code in (0, 0xFFFD) else chr(code)
             if gid == -1 and glyphs:  # one more letter of the glyph before
                 glyphs[-1].text += c
@@ -144,6 +174,20 @@ def _attach(glyphs: list[Glyph], loose: list[tuple[float, float, str]]) -> list[
         reach = 0.5 * g.style.size
         if not g.text:
             g.text = next((c for x, y, c in loose if g.x0 <= x <= g.x1 and abs(y - g.base) < 1 and not _is_mark(c)), "")
+        # A letter drawn without width of its own (half of a lam-alef, a lam under an alef) reads after this one.
+        letters = [z for z in waiting if is_arabic(z.text[:1]) and not _is_mark(z.text[0]) and abs(z.base - g.base) < reach
+                   and (z.sure or z.text not in ALEFS) and abs(z.x0 - g.x0) < 0.1 * g.style.size]
+        waiting = [z for z in waiting if z not in letters]
+        if g.sure:
+            for z in waiting:  # vowels drawn apart from it
+                if _is_mark(z.text[:1]) and g.x0 - reach <= z.x0 <= g.x1 + reach and abs(z.base - g.base) < reach:
+                    for c in z.text:
+                        _add_mark(g, z.x0, c)
+            alefs = [z for z in waiting if z.text and z.text in ALEFS and "ل" in g.text and abs(z.x0 - g.x0) < 0.1]
+            g.text += "".join(z.text for z in reversed(alefs + letters))
+            waiting = []
+            out.append(g)
+            continue
         mine = [z for z in waiting if g.x0 - reach <= z.x0 <= g.x1 + reach and abs(z.base - g.base) < reach]
         waiting = []
         if g.text and is_arabic(g.text[0]):
@@ -164,6 +208,7 @@ def _attach(glyphs: list[Glyph], loose: list[tuple[float, float, str]]) -> list[
                 near = [c for x, y, c in loose if _is_mark(c) and abs(x - z.x0) < 0.2 and abs(y - z.base) < 1]
                 for c in marks or near or named:
                     _add_mark(g, z.x0, c)
+        g.text += "".join(z.text for z in reversed(letters))
         if g.text:
             g.text = unicodedata.normalize("NFKC", g.text) if len(g.text) > 1 else g.text  # vowels in standard order
             out.append(g)
@@ -273,7 +318,7 @@ def _line(glyphs: list[Glyph], arabic_page: bool) -> Line | None:
         if before:
             gap, size = g.x0 - before.x1, g.style.size
             real = any(before.middle < x < g.middle for x in spaces)
-            if gap > (0.3 if spaces else 0.18) * size or (real and gap > 0.05 * size):
+            if gap > (0.3 if spaces else 0.18) * size or (real and (gap > 0.05 * size or g.sure or before.sure)):
                 tokens.append((" ", before.style, None))
         tokens.append((g.text, g.style, (g.x0, g.y0, g.x1, g.y1)))
 
