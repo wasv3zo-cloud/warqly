@@ -11,7 +11,8 @@ processing engine (FastAPI + PyMuPDF/pikepdf/Ghostscript/Tesseract) and a Next.j
 
 ## في سطح المكتب
 - قائمة دائرية بجانب الساعة: انقر لفتح أداة، أو أفلت ملفًا لمعالجته فورًا
-- قائمة «ورقلي» في الزر الأيمن على ملفات PDF في مستكشف ويندوز
+- «ورقة» في الزر الأيمن على ملفات PDF وOffice تفتح القائمة نفسها بما يناسب الملف
+- لا اتصال خارجيًا: المحرّك محلي بمفتاح سري، والتطبيق ممنوع من الوصول إلى الإنترنت
 
 ## البنية
 | المجلد | المحتوى |
@@ -24,6 +25,10 @@ processing engine (FastAPI + PyMuPDF/pikepdf/Ghostscript/Tesseract) and a Next.j
 ```bash
 cd api && pip install -r requirements.txt && python -m pytest
 cd web && npm install && npm run export
+# كل الأدوات في التطبيق الحقيقي، ثم فحص محتوى النواتج (على Linux)
+ELECTRON=<path> xvfb-run node e2e/tools.cjs && python3 e2e/check.py && ELECTRON=<path> xvfb-run node e2e/quick.cjs
 ```
+
+الترخيص: [AGPL-3.0](LICENSE).
 
 > المستودع خاص حتى اكتمال المشروع.

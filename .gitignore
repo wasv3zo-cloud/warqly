@@ -5,11 +5,6 @@ web/out
 __pycache__
 .venv
 api/data
-e2e/out
-e2e/*.pdf
-e2e/*.jpg
-e2e/*.docx
-e2e/*.rtf
 !api/tests/fixtures/*.pdf
 desktop/node_modules
 desktop/dist
@@ -21,3 +16,5 @@ api/.build-venv
 
 *.exe
 release/
+e2e/out
+!e2e/files/*

@@ -83,6 +83,13 @@ export async function textToPng(text: string, color = "#c0262d",
   return blob.arrayBuffer();
 }
 
+/** Pictures of a form's text values, for `fillForm`. */
+export async function drawFieldTexts(values: Record<string, string | boolean>): Promise<Record<string, ArrayBuffer[]>> {
+  const texts = Object.entries(values).filter((e): e is [string, string] => typeof e[1] === "string" && e[1].trim() !== "");
+  return Object.fromEntries(await Promise.all(texts.map(async ([name, text]) =>
+    [name, await Promise.all(text.split("\n").map((line) => textToPng(line, "#111111", undefined, "normal")))] as const)));
+}
+
 export function downloadBytes(bytes: Uint8Array, name: string) {
   const type = name.endsWith(".zip") ? "application/zip"
     : name.endsWith(".docx") ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"

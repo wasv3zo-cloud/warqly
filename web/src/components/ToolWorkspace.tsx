@@ -11,7 +11,8 @@ import type { Dict, Locale } from "@/lib/i18n";
 import { deleteServerTask, runServerTool, type Progress } from "@/lib/api";
 import { isDesktop } from "@/lib/runtime";
 import { countPagesInWorker, runInWorker, ToolError } from "@/lib/pdf/client";
-import { downloadBytes, formatSize, pdfThumbnail, setHandoff, takeHandoff } from "@/lib/pdf/browser";
+import type { FormOptions } from "@/lib/pdf/processors";
+import { downloadBytes, drawFieldTexts, formatSize, pdfThumbnail, setHandoff, takeHandoff } from "@/lib/pdf/browser";
 import { extensionsOf, getTool, type Tool } from "@/lib/tools";
 import { FormFields } from "./FormFields";
 import { PageOrganizer } from "./PageOrganizer";
@@ -113,7 +114,11 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
     setStage({ kind: "processing" });
     setDeleted(false);
     try {
-      const opts = editor ? editorOpts : await toProcessorOptions(tool.slug, options);
+      let opts = editor ? editorOpts : await toProcessorOptions(tool.slug, options);
+      if (tool.slug === "fill-form") {
+        const form = editorOpts as FormOptions;
+        opts = { ...form, pictures: await drawFieldTexts(form.values) };
+      }
       const inputSize = items.reduce((sum, it) => sum + it.file.size, 0);
       let output: Result;
       if (tool.runsOn === "server") {

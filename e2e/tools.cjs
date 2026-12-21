@@ -1,0 +1,102 @@
+// Runs the real desktop app and puts a file through every tool. Results land in e2e/out,
+// where check.py verifies what is inside them.
+//   ELECTRON=<path to electron> xvfb-run node e2e/tools.cjs && python3 e2e/check.py
+// Needs the UI exported (web: npm run export) and Python, Tesseract, Ghostscript, LibreOffice on PATH.
+const { _electron: electron } = require("playwright");
+const fs = require("fs");
+const path = require("path");
+
+const out = path.join(__dirname, "out");
+fs.rmSync(out, { recursive: true, force: true });
+fs.mkdirSync(out, { recursive: true });
+const f = (...names) => names.map((n) => path.join(__dirname, "files", n));
+const pages = (p, v) => p.locator('aside input[dir="ltr"]').first().fill(v);
+const password = async (p) => { for (const i of await p.locator('aside input[type="password"]').all()) await i.fill("1234"); };
+
+const CASES = [
+  ["merge-pdf", f("04.pdf", "05.pdf")],
+  ["split-pdf", f("01.pdf"), (p) => pages(p, "1-2, ٣")],
+  ["remove-pages", f("01.pdf"), (p) => pages(p, "2")],
+  ["extract-pages", f("01.pdf"), (p) => pages(p, "1, 3-4")],
+  ["rotate-pdf", f("04.pdf")],
+  ["jpg-to-pdf", f("12.png", "13.png")],
+  ["page-numbers", f("01.pdf")],
+  ["watermark", f("04.pdf"), (p) => p.locator("aside input").first().fill("سري للغاية")],
+  ["compress-pdf", f("photo.pdf")],
+  ["office-to-pdf", f("office.docx")],
+  ["protect-pdf", f("04.pdf"), password],
+  ["unlock-pdf", f("10.pdf"), password],
+  ["ocr-pdf", f("07.pdf")],
+  ["pdf-to-word", f("02.pdf")],
+  ["pdf-to-jpg", f("01.pdf")],
+  ["pdf-to-excel", f("02.pdf")],
+  ["repair-pdf", f("09.pdf")],
+  ["organize-pdf", f("01.pdf"), async (p) => { await p.getByRole("button", { name: "إزالة" }).first().click(); }],
+  ["sign-pdf", f("08.pdf"), async (p) => {
+    await p.locator('input[type="file"]').last().setInputFiles(f("14.png"));
+  }],
+  ["edit-pdf", f("04.pdf"), async (p) => {
+    await p.locator("section input:not([type=file])").first().fill("ملاحظة مضافة");
+    await p.locator("section .btn-quiet").first().click();
+  }],
+  ["crop-pdf", f("04.pdf"), async (p) => { for (const i of await p.locator('aside input[type="number"]').all()) await i.fill("10"); }],
+  ["fill-form", f("06.pdf"), async (p) => { await p.locator("section input:not([type=file]):not([type=checkbox])").first().fill("تركي"); }],
+  ["redact-pdf", f("03.pdf"), async (p) => { for (const i of await p.locator('aside input[type="checkbox"]').all()) await i.check(); }],
+  ["compare-pdf", f("04.pdf", "05.pdf")],
+  ["pdf-to-pptx", f("01.pdf")],
+  ["pdf-to-pdfa", f("04.pdf")],
+  ["html-to-pdf", f("11.html")],
+];
+
+(async () => {
+  const app = await electron.launch({
+    executablePath: process.env.ELECTRON,
+    args: [path.join(__dirname, "..", "desktop"), "--no-sandbox", `--user-data-dir=${path.join(out, ".profile")}`],
+    env: { ...process.env, WARAQA_DOWNLOAD_DIR: out },
+  });
+  let page;
+  for (let i = 0; i < 200 && !page; i++) {
+    await new Promise((r) => setTimeout(r, 300));
+    page = app.windows().find((w) => w.url().startsWith("http"));
+  }
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const origin = new URL(page.url()).origin;
+  const engine = (await page.evaluate(() => window.waraqa.apiUrl));
+  const bare = await page.evaluate((u) => fetch(new URL("/health", u)).then((r) => r.status, () => "refused"), engine);
+  console.log("engine without its key:", bare);
+
+  let failed = 0;
+  for (const [slug, files, setup] of CASES.filter(([s]) => !process.env.ONLY || process.env.ONLY.split(",").includes(s))) {
+    const start = Date.now();
+    try {
+      await page.goto(`${origin}/ar/${slug}/`);
+      await page.locator('input[type="file"]').first().setInputFiles(files);
+      await page.locator("[data-run]").waitFor();
+      await page.waitForTimeout(500);
+      if (setup) await setup(page);
+      await page.waitForTimeout(300);
+      await page.locator("[data-run]").click({ timeout: 5000 });
+      const done = page.getByRole("button", { name: "تنزيل" }), alert = page.locator("aside [role=alert]");
+      await done.or(alert).first().waitFor({ timeout: 120000 });
+      if (await alert.count()) throw new Error(await alert.innerText());
+      const before = new Set(fs.readdirSync(out));
+      await done.click();
+      let name;
+      for (let i = 0; i < 50 && !name; i++) {
+        await page.waitForTimeout(100);
+        name = fs.readdirSync(out).find((n) => !before.has(n) && !n.startsWith("."));
+      }
+      await page.waitForTimeout(200);
+      fs.renameSync(path.join(out, name), path.join(out, slug + path.extname(name)));
+      console.log("ok  ", slug, path.extname(name), `${Date.now() - start} ms`);
+    } catch (e) {
+      failed++;
+      await page.screenshot({ path: path.join(out, `FAILED-${slug}.png`) });
+      console.log("FAIL", slug, e.message.split("\n")[0]);
+    }
+  }
+  console.log({ failed, errors });
+  await app.evaluate(({ app: a }) => { a.isQuitting = true; a.exit(0); }).catch(() => {});
+  process.exit(failed || errors.length ? 1 : 0);
+})();

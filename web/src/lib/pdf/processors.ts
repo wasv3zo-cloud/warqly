@@ -6,7 +6,10 @@
  * (see `workers/pdf.worker.ts`) so heavy files never freeze the page, and
  * being pure makes them trivial to unit-test in Node.
  */
-import { degrees, PDFBool, PDFCheckBox, PDFDocument, PDFDropdown, PDFName, PDFRadioGroup, PDFTextField, rgb, StandardFonts } from "pdf-lib";
+import {
+  concatTransformationMatrix, degrees, drawObject, PDFCheckBox, PDFDocument, PDFDropdown, PDFName, PDFRadioGroup, PDFTextField,
+  popGraphicsState, pushGraphicsState, rgb, StandardFonts,
+} from "pdf-lib";
 import { parsePageSet, parseRangeGroups } from "./ranges";
 
 export interface InputFile {
@@ -52,7 +55,11 @@ export interface Stamp { page: number; x: number; y: number; w: number; h: numbe
 export interface StampOptions { stamps: Stamp[] }
 /** Margins to trim, in millimetres. */
 export interface CropOptions { top: number; bottom: number; left: number; right: number }
-export interface FormOptions { values: Record<string, string | boolean> }
+export interface FormOptions {
+  values: Record<string, string | boolean>;
+  /** Each text value drawn as PNGs, one per line (see `drawFieldTexts`). */
+  pictures?: Record<string, ArrayBuffer[]>;
+}
 
 export type ToolOptions = {
   "organize-pdf": OrganizeOptions;
@@ -204,11 +211,33 @@ async function fillForm([file]: InputFile[], opts: FormOptions): Promise<OutputF
     const v = opts.values[field.getName()];
     if (v === undefined) continue;
     if (field instanceof PDFTextField) field.setText(String(v));
-    else if (field instanceof PDFCheckBox) { if (v) field.check(); else field.uncheck(); }
+    else if (field instanceof PDFCheckBox) { if (v) field.check(); else field.uncheck(); field.defaultUpdateAppearances(); }
     else if (field instanceof PDFDropdown || field instanceof PDFRadioGroup) { if (v) field.select(String(v)); }
+    if (field instanceof PDFRadioGroup) field.defaultUpdateAppearances();
+
+    // pdf-lib cannot shape Arabic, so each text is drawn from a picture the browser made of it.
+    // The field keeps its real value and stays editable; every viewer shows it the same way.
+    if (!(field instanceof PDFTextField || field instanceof PDFDropdown)) continue;
+    const lines = await Promise.all((opts.pictures?.[field.getName()] ?? []).map((png) => doc.embedPng(png)));
+    const rtl = /[\u0600-\u06FF]/.test(String(v));
+    for (const widget of field.acroField.getWidgets()) {
+      const { width, height } = widget.getRectangle();
+      const lineHeight = Math.min(17, height); // 12pt text
+      const total = lineHeight * lines.length;
+      let y = lines.length > 1 || height > 40 ? height - 2 : (height + total) / 2;
+      const ops = lines.flatMap((img, i) => {
+        const w = Math.min((img.width / img.height) * lineHeight, width - 4);
+        y -= lineHeight;
+        return [pushGraphicsState(), concatTransformationMatrix(w, 0, 0, lineHeight, rtl ? width - w - 2 : 2, y), drawObject(`Line${i}`), popGraphicsState()];
+      });
+      const look = doc.context.formXObject(ops, {
+        BBox: [0, 0, width, height],
+        Resources: { XObject: Object.fromEntries(lines.map((img, i) => [`Line${i}`, img.ref])) },
+      });
+      widget.setNormalAppearance(doc.context.register(look));
+    }
   }
-  // shortcut: pdf-lib cannot shape Arabic, so viewers redraw the fields; flatten when a shaping engine is added
-  form.acroForm.dict.set(PDFName.of("NeedAppearances"), PDFBool.True);
+  form.acroForm.dict.delete(PDFName.of("NeedAppearances")); // or viewers would redraw the fields their own way
   return [{ name: `${baseName(file.name)}_filled.pdf`, bytes: await doc.save({ updateFieldAppearances: false }) }];
 }
 

@@ -12,6 +12,7 @@ from pptx import Presentation
 from pptx.util import Emu
 from pydantic import BaseModel, Field
 
+from .arabic_text import is_arabic
 from .base import ServerTool, ToolUserError
 from .compress import ghostscript
 from .pdf_extra import _open
@@ -186,6 +187,21 @@ ARABIC_FONTS = [Path("C:/Windows/Fonts/tahoma.ttf"), Path("C:/Windows/Fonts/aria
                 Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")]
 
 
+def _rtl_lists(story: pymupdf.Story) -> None:
+    """MuPDF draws list markers on the left even in Arabic; write them into the text instead."""
+    item = story.body.find("li", None, None)
+    while item:
+        number, sibling = 1, item.previous
+        while sibling:
+            number, sibling = number + (sibling.tagname == "li"), sibling.previous
+        marker = story.body.create_text_node(f"{number}. " if item.parent.tagname == "ol" else "• ")
+        if item.first_child:
+            item.first_child.insert_before(marker)
+        else:
+            item.append_child(marker)
+        item = item.find_next("li", None, None)
+
+
 def html_to_pdf(inputs: list[Path], workdir: Path, _opts: HtmlOptions) -> list[Path]:
     src = inputs[0]
     html = src.read_text(encoding="utf-8", errors="replace")
@@ -196,7 +212,13 @@ def html_to_pdf(inputs: list[Path], workdir: Path, _opts: HtmlOptions) -> list[P
     if font:  # MuPDF's built-in fallback lacks some Arabic letters
         archive.add(pymupdf.Archive(str(font.parent)))
         css = f"@font-face {{font-family: ar; src: url({font.name});}} body {{font-family: ar, sans-serif;}}"
+    words = re.sub(r"<(script|style)\b.*?</\1>|<[^>]+>", " ", html, flags=re.S | re.I)
+    rtl = sum(map(is_arabic, words)) > sum(c.isascii() and c.isalpha() for c in words)
+    if rtl:
+        css += " ul, ol {list-style-type: none; margin-left: 0; margin-right: 18px; padding: 0;}"
     story = pymupdf.Story(html, user_css=css, archive=archive)
+    if rtl:
+        _rtl_lists(story)
     writer = pymupdf.DocumentWriter(str(dest))
     box = pymupdf.paper_rect("a4") + (40, 40, -40, -40)
     more = True

@@ -28,6 +28,7 @@ const paths = {
   runtime: DEV ? path.join(__dirname, "..", "runtime") : path.join(RES, "runtime"),
 };
 const WIN = process.platform === "win32";
+const ICON = path.join(__dirname, "..", "build", WIN ? "icon.ico" : "icon/512.png");  // only Windows reads .ico
 
 let apiProcess = null;
 let mainWindow = null;
@@ -36,6 +37,11 @@ let tray = null;
 let radial = null;
 let pendingFiles = []; // files dropped on "Sign", picked up by the page once it loads
 const config = { desktop: true, apiUrl: "", version: app.getVersion() };
+
+// Offline means offline: Chromium's own background traffic (spell-check dictionaries, component
+// updates) finds no address either. Links the user clicks open in their browser, unaffected.
+app.commandLine.appendSwitch("host-resolver-rules", "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1");
+app.commandLine.appendSwitch("no-proxy-server");
 
 // One copy only. A second launch (e.g. from Explorer's right-click menu) hands its
 // arguments to the running copy and exits at once, before touching any shared folder.
@@ -112,7 +118,7 @@ function createWindow(uiUrl) {
     minWidth: 900,
     minHeight: 600,
     title: "ورقة",
-    icon: path.join(__dirname, "..", "build", "icon.ico"),
+    icon: ICON,
     backgroundColor: "#f8fafc",
     autoHideMenuBar: true,
     show: false,
@@ -276,7 +282,7 @@ function createTray() {
   // No hide on blur: starting a drag in Explorer takes the focus away before the file arrives.
   // The page closes itself after a few idle seconds instead (see radial.html).
 
-  tray = new Tray(path.join(__dirname, "..", "build", "icon.ico"));
+  tray = new Tray(ICON);
   tray.setToolTip("ورقة — انقر لفتح القائمة السريعة");
   tray.on("click", () => toggleRadial());
   // Another app may already own the shortcut; the menu then works from the tray icon only.
