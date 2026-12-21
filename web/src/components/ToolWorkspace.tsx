@@ -145,7 +145,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
     needMore: t.needMore, invalidRanges: t.invalidRanges, encrypted: t.encrypted, wrongType: t.wrongType,
     wrongPassword: t.wrongPassword, tooLarge: t.tooLarge, tooManyFiles: t.tooManyFiles, timeout: t.timeout,
     convertFailed: t.convertFailed, toolUnavailable: t.toolUnavailable, serverDown: t.serverDown,
-    tooManyPages: t.tooManyPages, ocrLanguageMissing: t.ocrLanguageMissing, noText: t.noText,
+    tooManyPages: t.tooManyPages, ocrLanguageMissing: t.ocrLanguageMissing, noText: t.noText, someNotFound: t.someNotFound,
   };
   const errorMessage = (code: string) =>
     code === "toolUnavailable" && tool.slug === "office-to-pdf" && isDesktop()

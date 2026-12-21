@@ -12,7 +12,7 @@ from pptx import Presentation
 from pptx.util import Emu
 from pydantic import BaseModel, Field
 
-from .arabic_text import is_arabic
+from .arabic_text import is_arabic, lines_on
 from .base import ServerTool, ToolUserError
 from .compress import ghostscript
 from .pdf_extra import _open
@@ -33,53 +33,57 @@ class RedactOptions(BaseModel):
     ids: bool = False
 
 
-def _find(page: pymupdf.Page, phrase: str) -> list[pymupdf.Rect]:
-    """Rects of `phrase` on the page, letter by letter per line.
+FOLD = str.maketrans("أإآٱىة٠١٢٣٤٥٦٧٨٩", "اااايه0123456789", "ـ")
 
-    Arabic PDFs often store letters in visual (reversed) order, as presentation
-    forms, and split words at odd places, so page.search_for misses them.
-    """
+
+def _fold(text: str) -> str:
+    """Spelling differences that shouldn't hide a word from the search: vowels, hamzas, ة/ه, ى/ي, digits, case."""
+    text = unicodedata.normalize("NFKC", text).translate(FOLD).lower()
+    return "".join(c for c in text if unicodedata.category(c) != "Mn")
+
+
+def _find(page: pymupdf.Page, patterns: list[re.Pattern]) -> list[list[pymupdf.Rect]]:
+    """For each pattern, the rectangles its matches cover; a match may run over a line end."""
+    text, places = [], []  # folded letters, and for each its (line, box)
+    for n, line in enumerate(lines_on(page)):
+        for c, box in zip(line.text, line.boxes or [line.bbox] * len(line.text)):
+            for f in _fold(c):
+                text.append(f)
+                places.append((n, box))
+        text.append("\n")
+        places.append((n, None))
     hits = []
-    for block in page.get_text("rawdict")["blocks"]:
-        for line in block.get("lines", []):
-            chars, boxes = [], []
-            for span in line["spans"]:
-                for ch in span["chars"]:
-                    folded = unicodedata.normalize("NFKC", ch["c"])
-                    chars.extend(folded)
-                    boxes.extend([ch["bbox"]] * len(folded))
-            text = "".join(chars)
-            for needle in {phrase, phrase[::-1]}:
-                start = text.find(needle)
-                while start >= 0:
-                    rect = pymupdf.Rect(boxes[start])
-                    for bb in boxes[start:start + len(needle)]:
-                        rect |= bb
-                    hits.append(rect)
-                    start = text.find(needle, start + 1)
+    for pattern in patterns:
+        rects = []
+        for m in pattern.finditer("".join(text)):
+            by_line: dict[int, pymupdf.Rect] = {}
+            for n, box in places[m.start():m.end()]:
+                if box:
+                    by_line[n] = by_line.get(n, pymupdf.Rect(box)) | pymupdf.Rect(box)
+            rects += by_line.values()
+        hits.append(rects)
     return hits
 
 
 def redact(inputs: list[Path], workdir: Path, opts: RedactOptions) -> list[Path]:
     src = inputs[0]
     phrases = [p.strip() for p in re.split(r"[\n,،]", opts.words) if p.strip()]
-    regexes = [re.compile(PATTERNS[k]) for k in PATTERNS if getattr(opts, k)]
-    if not phrases and not regexes:
+    if not phrases and not (opts.emails or opts.phones or opts.ids):
         raise ToolUserError("invalidRanges")
-    found = 0
+    patterns = [re.compile(r"\s+".join(map(re.escape, _fold(p).split()))) for p in phrases]
+    patterns += [re.compile(PATTERNS[k]) for k in PATTERNS if getattr(opts, k)]
+    found = [0] * len(patterns)
     with _open(src) as doc:
         for page in doc:
-            text = unicodedata.normalize("NFKC", page.get_text())
-            targets = {unicodedata.normalize("NFKC", p) for p in phrases}
-            for rx in regexes:
-                targets.update(m.group(0).strip() for m in rx.finditer(text))
-            for t in targets:
-                for rect in _find(page, t):
+            for i, rects in enumerate(_find(page, patterns)):
+                found[i] += len(rects)
+                for rect in rects:
                     page.add_redact_annot(rect, fill=(0, 0, 0))
-                    found += 1
             page.apply_redactions()  # removes the text underneath, not just covers it
-        if not found:
+        if not any(found):
             raise ToolUserError("noText")
+        if not all(found[:len(phrases)]):  # never let someone think a word is hidden when it isn't
+            raise ToolUserError("someNotFound")
         dest = workdir / f"{src.stem}_redacted.pdf"
         doc.save(dest, garbage=4, deflate=True)
     return [dest]
@@ -92,7 +96,16 @@ class CompareOptions(BaseModel):
 
 
 def _words(doc: pymupdf.Document) -> list[tuple[int, pymupdf.Rect, str]]:
-    return [(p.number, pymupdf.Rect(w[:4]), w[4]) for p in doc for w in p.get_text("words")]
+    words = []
+    for page in doc:
+        for line in lines_on(page):
+            for m in re.finditer(r"\S+", line.text):
+                boxes = [pymupdf.Rect(b) for b in line.boxes[m.start():m.end()] if b] or [pymupdf.Rect(line.bbox)]
+                whole = boxes[0]
+                for box in boxes[1:]:
+                    whole |= box
+                words.append((page.number, whole, m.group()))
+    return words
 
 
 def compare(inputs: list[Path], workdir: Path, _opts: CompareOptions) -> list[Path]:

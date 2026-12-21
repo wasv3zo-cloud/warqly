@@ -10,7 +10,7 @@ import pptx
 import pymupdf
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "api"))
-from app.tools.pdf_to_word import _lines_in  # reads Arabic in the right order
+from app.tools.arabic_text import lines_on  # reads Arabic in the right order
 
 OUT, IN = Path(__file__).parent / "out", Path(__file__).parent / "files"
 
@@ -20,7 +20,7 @@ def pdf(slug, **kw):
 
 
 def text(doc):
-    return "\n".join(ln.text for page in doc for ln in _lines_in(page))
+    return "\n".join(ln.text for page in doc for ln in lines_on(page))
 
 
 def differs(doc, page, source):

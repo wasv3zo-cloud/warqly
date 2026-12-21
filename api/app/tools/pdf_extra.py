@@ -10,7 +10,7 @@ from openpyxl import Workbook
 from pydantic import BaseModel
 
 from .base import ServerTool, ToolUserError
-from .pdf_to_word import _lines_in
+from .arabic_text import lines_on
 
 MAX_PAGES = 300
 
@@ -52,7 +52,7 @@ class ExcelOptions(BaseModel):
 
 def _cell_text(page: pymupdf.Page, bbox) -> str:
     # Same glyph-order rebuild as PDF → Word, so Arabic cells read correctly.
-    return " ".join(line.text for line in _lines_in(page, clip=pymupdf.Rect(bbox))) if bbox else ""
+    return " ".join(line.text for line in lines_on(page, clip=pymupdf.Rect(bbox))) if bbox else ""
 
 
 def _number(text: str):
@@ -75,9 +75,9 @@ def to_excel(inputs: list[Path], workdir: Path, _opts: ExcelOptions) -> list[Pat
                 ws = wb.create_sheet(f"{page.number + 1}" + (f"-{n}" if len(tables) > 1 else ""))
                 for row in table.rows:
                     ws.append([_number(_cell_text(page, cell)) for cell in row.cells])
-                ws.sheet_view.rightToLeft = any(line.rtl for line in _lines_in(page, clip=table.bbox))
+                ws.sheet_view.rightToLeft = any(line.rtl for line in lines_on(page, clip=table.bbox))
             if not tables:  # no ruled table: one row per text line, so nothing is lost
-                lines = _lines_in(page)
+                lines = lines_on(page)
                 if lines:
                     ws = wb.create_sheet(str(page.number + 1))
                     for line in lines:

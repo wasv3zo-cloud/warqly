@@ -29,7 +29,7 @@ from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 from pydantic import BaseModel
 
-from .arabic_text import Line, Style, is_arabic, line_from_raw
+from .arabic_text import Line, Style, is_arabic, lines_on
 from .base import ServerTool, ToolUserError
 from .ocr_engine import check_languages, installed_languages, page_to_text, tesseract
 
@@ -37,7 +37,7 @@ pymupdf.no_recommend_layout()  # silence an advert printed on every table search
 
 MAX_PAGES = 100
 FONT = "Arial"  # has Arabic glyphs on every Windows/Office install
-BULLET = re.compile(r"^\s*[•●▪◦‣\-–]\s*")
+BULLET = re.compile(r"^\s*(?:[•●▪◦‣]\s*|[-–]\s+)")  # a dash needs a space after it, or "-37%" is a list
 # Fonts most Windows/Office installs have; anything else falls back to FONT.
 FONTS = ("Arial", "Times New Roman", "Calibri", "Cambria", "Tahoma", "Segoe UI", "Verdana", "Georgia", "Courier New",
          "Simplified Arabic", "Traditional Arabic", "Sakkal Majalla", "Arabic Typesetting", "Aldhabi", "Andalus")
@@ -174,17 +174,6 @@ def is_scanned(page: pymupdf.Page) -> bool:
     return False
 
 
-def _lines_in(page: pymupdf.Page, clip=None) -> list[Line]:
-    raw = page.get_text("rawdict", clip=clip, flags=pymupdf.TEXTFLAGS_RAWDICT & ~pymupdf.TEXT_PRESERVE_IMAGES)
-    lines = []
-    for block in raw["blocks"]:
-        for raw_line in block.get("lines", []):
-            line = line_from_raw(raw_line)
-            if line:
-                lines.append(line)
-    return lines
-
-
 def _join_runs(pieces: list[tuple[bool, Runs]]) -> Runs:
     """Concatenates runs, each piece with or without a space before it; equal neighbours merge."""
     out: Runs = []
@@ -196,54 +185,6 @@ def _join_runs(pieces: list[tuple[bool, Runs]]) -> Runs:
                 out[-1] = (out[-1][0] + text, style)
             else:
                 out.append((text, style))
-    return out
-
-
-def _join_fragments(lines: list[Line]) -> list[Line]:
-    """
-    Word often writes one visual line as several pieces (a list number, its dot, the text, a
-    closing bracket, a split name). Pieces on the same baseline and close together become one
-    line again, ordered right→left for Arabic, so "1" "." "الإنشاء…" stays "1. الإنشاء…".
-    """
-    def near(g, ln):
-        gx0, gy0 = min(f.bbox[0] for f in g), min(f.bbox[1] for f in g)
-        gx1, gy1 = max(f.bbox[2] for f in g), max(f.bbox[3] for f in g)
-        overlap = min(gy1, ln.bbox[3]) - max(gy0, ln.bbox[1])
-        gap = max(ln.bbox[0] - gx1, gx0 - ln.bbox[2])
-        return overlap > 0.6 * min(gy1 - gy0, ln.bbox[3] - ln.bbox[1]) and gap < 2 * ln.size
-
-    groups: list[list[Line]] = []
-    for ln in sorted(lines, key=lambda l: ((l.bbox[1] + l.bbox[3]) / 2, l.bbox[0])):
-        # A piece may bridge two groups (the middle of three pieces): merge them all.
-        hits = [g for g in groups[-4:] if near(g, ln)]
-        for g in hits[1:]:
-            hits[0].extend(g)
-            groups.remove(g)
-        if hits:
-            hits[0].append(ln)
-        else:
-            groups.append([ln])
-    groups.sort(key=lambda g: min(f.bbox[1] for f in g))
-    out = []
-    for g in groups:
-        rtl = any(f.rtl for f in g)
-        g.sort(key=lambda f: -f.bbox[2] if rtl else f.bbox[0])
-
-        def logical(f: Line) -> Runs:
-            # A piece of punctuation alone (":)") was read left→right; in an Arabic line it goes "):".
-            if rtl and not f.rtl and not any(c.isalnum() for c in f.text):
-                return [(t[::-1], style) for t, style in reversed(f.styled())]
-            return f.styled()
-
-        pieces = [(False, logical(g[0]))]
-        for prev, f in zip(g, g[1:]):
-            a, b = prev.ink or prev.bbox, f.ink or f.bbox
-            gap = (a[0] - b[2]) if rtl else (b[0] - a[2])
-            pieces.append((gap > 0.18 * f.size or (prev.text[-1:] in ".:" and f.text[:1].isalpha()), logical(f)))
-        runs = _join_runs(pieces)
-        main = max(g, key=lambda f: f.bbox[2] - f.bbox[0])
-        bbox = (min(f.bbox[0] for f in g), min(f.bbox[1] for f in g), max(f.bbox[2] for f in g), max(f.bbox[3] for f in g))
-        out.append(Line(text="".join(t for t, _ in runs), rtl=rtl, bbox=bbox, size=max(f.size for f in g), bold=main.bold, runs=runs))
     return out
 
 
@@ -318,7 +259,7 @@ def _hex(color) -> str:
 
 def _page_number_line(page: pymupdf.Page) -> Line | None:
     """The page's own number printed at its foot, when it is there."""
-    foot = [ln for ln in _lines_in(page) if ln.bbox[1] > page.rect.height * 0.88]
+    foot = [ln for ln in lines_on(page) if ln.bbox[1] > page.rect.height * 0.88]
     return next((ln for ln in foot if ln.text.translate(DIGITS) == str(page.number + 1)), None)
 
 
@@ -349,8 +290,7 @@ class _PageWriter:
             tables = []
         rects = [pymupdf.Rect(t.bbox) for t in tables]
         self.rules = [r for r in self.rules if not any(t.y0 - 3 <= r[0] <= t.y1 + 3 for t in rects)]
-        lines = _join_fragments([ln for ln in _lines_in(page) if not any(_inside(r, ln.bbox) for r in rects)
-                                 and not (skip and ln.bbox == skip.bbox)])
+        lines = [ln for ln in lines_on(page) if not any(_inside(r, ln.bbox) for r in rects) and not (skip and ln.bbox == skip.bbox)]
         # (box, kind, item), later written top to bottom
         paragraphs = _group_paragraphs(lines)
         self.elements = [(r, "table", t) for t, r in zip(tables, rects)]
@@ -520,6 +460,7 @@ class _PageWriter:
             half = min(middle - edges[i], edges[i + 1] - middle)
             edges[i], edges[i + 1] = middle - half, middle + half
         whole = _box_union(boxes)
+        rules, self.rules = self.rules, []
         table = self._new_table(1, len(columns), whole.y0, [b - a for a, b in zip(edges, edges[1:])])
         for cell, col, x0, x1 in zip(table.rows[0].cells, columns, edges, edges[1:]):
             first = cell.paragraphs[0]
@@ -529,7 +470,18 @@ class _PageWriter:
                 first = None
                 self._fill(p, kind, item, box, x0, x1)
                 self.cursor = self._bottom(p, kind, item, box)
+            if col[0][1] == "image" and len(col) == 1:  # a logo at the page's edge stays there
+                box = col[0][0]
+                if box.x0 - self.left < 15:
+                    cell.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.LEFT
+                elif self.right - box.x1 < 15:
+                    cell.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        self.rules = rules
         self.cursor = whole.y1
+        for y, color in rules:  # a rule under the whole band
+            if whole.y1 - 2 <= y <= whole.y1 + 16 and not any(k == "rule" and abs(b.y1 - y) < 1 for b, k, _ in self.elements):
+                _bottom_border(self._line(y - 1), color, 1)
+                self.cursor = y
 
     # -- tables -----------------------------------------------------------
 
@@ -547,13 +499,13 @@ class _PageWriter:
         return table
 
     def _write_table(self, found, box) -> None:
-        inside = _lines_in(self.page, box)
+        inside = lines_on(self.page, box)
         words = self.page.get_text("words", clip=box)
         xs, ys = _grid(found, [(w[0] + w[2]) / 2 for w in words], [(w[1] + w[3]) / 2 for w in words])
         columns = list(zip(xs, xs[1:]))
         rows = []
         for y0, y1 in zip(ys, ys[1:]):
-            cells = [_join_fragments(_lines_in(self.page, pymupdf.Rect(x0, y0, x1, y1))) for x0, x1 in columns]
+            cells = [lines_on(self.page, (x0, y0, x1, y1)) for x0, x1 in columns]
             if any(cells):  # rows with no text are left over from the border boxes
                 rows.append((y0, y1, cells))
         if not rows:
@@ -652,7 +604,7 @@ def run(inputs: list[Path], workdir: Path, opts: PdfToWordOptions) -> list[Path]
         numbers = {p.number: ln for p in text_pages if (ln := _page_number_line(p))}
         if len(numbers) < 2 or len(numbers) < len(text_pages) / 2:
             numbers = {}
-        lines = [ln for p in text_pages for ln in _lines_in(p) if ln.text.translate(DIGITS) != str(p.number + 1) or p.number not in numbers]
+        lines = [ln for p in text_pages for ln in lines_on(p) if ln.text.translate(DIGITS) != str(p.number + 1) or p.number not in numbers]
         # The most common text size on text pages is "body"; bigger means heading.
         body_size = statistics.mode(ln.size for ln in lines) if lines else 11.0
 
