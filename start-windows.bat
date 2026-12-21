@@ -1,5 +1,5 @@
 @echo off
-rem Starts Waraqa on Windows: the API (Python) and the website (Node.js), each in its own window.
+rem Starts Warqly on Windows: the API (Python) and the website (Node.js), each in its own window.
 rem First run installs everything; later runs start in seconds.
 setlocal
 cd /d "%~dp0"
@@ -22,8 +22,8 @@ if not exist "web\node_modules" (
 )
 
 echo [3/3] Starting...
-start "Waraqa API (keep open)" cmd /k "cd /d api && .venv\Scripts\python -m uvicorn app.main:app --port 8000"
-start "Waraqa Website (keep open)" cmd /k "cd /d web && npm.cmd run dev"
+start "Warqly API (keep open)" cmd /k "cd /d api && .venv\Scripts\python -m uvicorn app.main:app --port 8000"
+start "Warqly Website (keep open)" cmd /k "cd /d web && npm.cmd run dev"
 
 echo Waiting for the website to start...
 timeout /t 8 /nobreak >nul

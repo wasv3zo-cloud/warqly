@@ -1,6 +1,6 @@
 "use client";
 /**
- * Client for the Waraqa API (server-side tools).
+ * Client for the Warqly API (server-side tools).
  *
  * Runs the full task flow — create, upload, process, poll, download — and
  * reports progress so the UI can show "uploading 40%" then "processing".

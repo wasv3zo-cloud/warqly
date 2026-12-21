@@ -18,7 +18,7 @@ from .db import SessionLocal, Task, TaskStatus, utcnow
 from .storage import get_storage
 from .tools import TOOLS, ToolUserError
 
-log = logging.getLogger("waraqa.processing")
+log = logging.getLogger("warqly.processing")
 
 
 def _bundle(outputs: list[Path], workdir: Path, tool: str) -> Path:
@@ -42,7 +42,7 @@ def process_task(task_id: str) -> None:
 
         tool = TOOLS[task.tool]
         try:
-            with tempfile.TemporaryDirectory(prefix="waraqa-") as tmp:
+            with tempfile.TemporaryDirectory(prefix="warqly-") as tmp:
                 workdir = Path(tmp)
                 inputs = []
                 for f in task.files:
@@ -83,5 +83,5 @@ def enqueue(task_id: str) -> None:
         return
     global _pool
     if _pool is None:
-        _pool = ThreadPoolExecutor(max_workers=settings.workers, thread_name_prefix="waraqa-worker")
+        _pool = ThreadPoolExecutor(max_workers=settings.workers, thread_name_prefix="warqly-worker")
     _pool.submit(process_task, task_id)

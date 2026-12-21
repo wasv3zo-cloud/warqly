@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<title>ورقة</title>
+<title>ورقلي</title>
 <style>
   /* Two-level quick menu: an inner ring of file types (PDF, Word, PowerPoint, Excel) around the
      centre disc; hovering a type unfolds its services as an outer ring beside it. The menu model
@@ -38,14 +38,16 @@
   .hub { cursor:pointer; }
   .hub circle.base { fill:var(--accent); }
   .hub:focus-visible circle.base { stroke:var(--marker); stroke-width:3; }
-  .hub text.logo { fill:#fff; font-family:"Reem Kufi","IBM Plex Sans Arabic",sans-serif; font-size:26px; font-weight:700; text-anchor:middle; }
+  .hub .logo { transform-origin:230px 230px; transition:transform .25s var(--ease), opacity .15s; }
+  .hub:hover .logo { transform:scale(1.07); }
+  .hub.files .logo { transform:translateY(-7px) scale(.74); }  /* room for the file count */
   .hub text.count { fill:#fff; font-size:10px; text-anchor:middle; opacity:.9; }
   .ring { fill:none; stroke:var(--marker); stroke-width:5; stroke-linecap:round; stroke-dasharray: 60 140;
     transform-origin:230px 230px; opacity:0; }
   .busy .ring { opacity:1; animation: spin 1s linear infinite; }
   .check { fill:none; stroke:#fff; stroke-width:4; stroke-linecap:round; stroke-linejoin:round; stroke-dasharray:40; stroke-dashoffset:40; opacity:0; }
   .done .check { opacity:1; animation: draw .45s .1s var(--ease) forwards; }
-  .done .hub text, .error .hub text { opacity:0; }
+  .done .hub :is(text, .logo), .error .hub text { opacity:0; }
   .done .hub circle.base { animation: pulse .5s var(--ease); transform-origin:230px 230px; }
   .error .hub circle.base { fill:var(--danger); }
   .error .disc { animation: shake .4s; }
@@ -74,13 +76,17 @@
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:0s !important; transition-duration:0s !important; transition-delay:0s !important; } }
 </style>
 <body>
-<svg viewBox="0 0 460 460" id="svg" aria-label="ورقة">
+<svg viewBox="0 0 460 460" id="svg" aria-label="ورقلي">
   <g class="disc">
     <g class="shadow"><g id="outer"></g><g id="inner"></g></g>
-    <g class="hub" tabindex="0" role="button" aria-label="فتح نافذة ورقة">
+    <g class="hub" tabindex="0" role="button" aria-label="فتح نافذة ورقلي">
       <circle class="base" cx="230" cy="230" r="40"/>
       <circle class="ring" cx="230" cy="230" r="47"/>
-      <text class="logo" x="230" y="238">و</text>
+      <svg class="logo" x="206" y="203" width="48" height="54" viewBox="30 22 64 76" aria-hidden="true">
+        <path d="M36 24H71L88 41V96H36Z" fill="#FFFDF7"/><path d="M71 24V41H88Z" fill="#BFDCD2"/>
+        <rect x="44" y="50" width="26" height="5" rx="2.5" fill="#0F6B55" opacity=".35"/><rect x="42" y="61" width="38" height="12" rx="3" fill="#F2C14E"/>
+        <rect x="46" y="65" width="30" height="4" rx="2" fill="#0F6B55" opacity=".55"/><rect x="44" y="80" width="32" height="5" rx="2.5" fill="#0F6B55" opacity=".35"/>
+      </svg>
       <text class="count" id="count" x="230" y="257"></text>
       <path class="check" d="M216 231 l9 9 18-19"/>
     </g>
@@ -212,7 +218,8 @@
 
   radial.onMenu((m) => {
     menu = m; active = null;
-    count.textContent = m.files ? (m.files === 1 ? "ملف واحد" : `${m.files} ملفات`) : "";
+    hub.classList.toggle("files", m.files > 0);
+    count.textContent = ["", "ملف واحد", "ملفان"][m.files] ?? `${m.files} ${m.files > 10 ? "ملفًا" : "ملفات"}`;
     build();
   });
   radial.onState(({ state, text }) => {

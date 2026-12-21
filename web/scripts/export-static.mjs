@@ -19,7 +19,7 @@ try {
     "out/index.html",
     `<!doctype html><meta charset="utf-8"><script>
 location.replace(/^en/i.test(navigator.language) ? "/en/" : "/ar/");
-</script><a href="/ar/">ورقة</a>`,
+</script><a href="/ar/">ورقلي</a>`,
   );
   console.log("\nStatic site ready in out/");
 } finally {

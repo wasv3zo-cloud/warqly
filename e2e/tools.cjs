@@ -52,17 +52,20 @@ const CASES = [
   const app = await electron.launch({
     executablePath: process.env.ELECTRON,
     args: [path.join(__dirname, "..", "desktop"), "--no-sandbox", `--user-data-dir=${path.join(out, ".profile")}`],
-    env: { ...process.env, WARAQA_DOWNLOAD_DIR: out },
+    env: { ...process.env, WARQLY_DOWNLOAD_DIR: out },
   });
   let page;
   for (let i = 0; i < 200 && !page; i++) {
     await new Promise((r) => setTimeout(r, 300));
     page = app.windows().find((w) => w.url().startsWith("http"));
   }
+  // The page loads behind the start screen; it is shown once the engine answers.
+  const shown = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.isVisible() && w.webContents.getURL().startsWith("http")));
+  for (let i = 0; i < 200 && !(await shown()); i++) await new Promise((r) => setTimeout(r, 100));
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const origin = new URL(page.url()).origin;
-  const engine = (await page.evaluate(() => window.waraqa.apiUrl));
+  const engine = (await page.evaluate(() => window.warqly.apiUrl));
   const bare = await page.evaluate((u) => fetch(new URL("/health", u)).then((r) => r.status, () => "refused"), engine);
   console.log("engine without its key:", bare);
 

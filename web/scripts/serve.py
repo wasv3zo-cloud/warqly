@@ -1,5 +1,5 @@
 """
-Serves the static build of Waraqa with Python only — no Node.js needed.
+Serves the static build of Warqly with Python only — no Node.js needed.
 
 Usage (from the folder that contains this file):
     python serve.py            -> http://localhost:8000
@@ -34,7 +34,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     url = f"http://localhost:{PORT}"
-    print(f"Waraqa is running at {url}  (press Ctrl+C to stop)")
+    print(f"Warqly is running at {url}  (press Ctrl+C to stop)")
     with http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler) as server:
         webbrowser.open(url)
         try:

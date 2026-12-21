@@ -46,11 +46,8 @@ export default async function LocaleLayout({ children, params }: {
         <header>
           <nav className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5">
             <Link href={`/${locale}`} className="flex items-center gap-2.5">
-              <svg viewBox="0 0 32 32" className="h-9 w-9" aria-hidden="true">
-                <path d="M7 3h13l6 6v20H7z" fill="#0F6B55" />
-                <path d="M20 3v6h6" fill="#0B5141" />
-                <text x="16.5" y="23" textAnchor="middle" fontFamily="Reem Kufi" fontWeight="700" fontSize="15" fill="#fff">و</text>
-              </svg>
+              {/* eslint-disable-next-line @next/next/no-img-element -- a small local SVG, nothing to optimise */}
+              <img src="/icon.svg" alt="" className="h-9 w-9" />
               <span className="font-display text-2xl font-bold tracking-tight">{t.brand}</span>
             </Link>
             <Link href={`/${other}`} className="rounded-[8px] px-3 py-1.5 text-sm text-muted hover:bg-sheet hover:text-ink">

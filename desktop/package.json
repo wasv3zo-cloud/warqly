@@ -1,8 +1,8 @@
 {
-  "name": "waraqa-desktop",
-  "productName": "Waraqa",
-  "version": "1.6.1",
-  "description": "ورقة — أدوات PDF تعمل على جهازك دون إنترنت",
+  "name": "warqly-desktop",
+  "productName": "Warqly",
+  "version": "1.6.2",
+  "description": "ورقلي — أدوات PDF تعمل على جهازك دون إنترنت",
   "author": "Turki Al-Mutairi",
   "license": "AGPL-3.0-or-later",
   "main": "src/main.js",
@@ -16,26 +16,26 @@
     "electron-builder": "26.0.12"
   },
   "build": {
-    "appId": "com.waraqa.desktop",
-    "productName": "Waraqa",
+    "appId": "com.warqly.desktop",
+    "productName": "Warqly",
     "directories": { "output": "dist", "buildResources": "build" },
     "files": ["src/**/*", "package.json"],
     "extraResources": [
       { "from": "../web/out", "to": "web" },
-      { "from": "../api/dist/waraqa-api", "to": "api" },
+      { "from": "../api/dist/warqly-api", "to": "api" },
       { "from": "vendor", "to": "bin", "filter": ["**/*"] }
     ],
     "win": {
       "target": "nsis",
       "icon": "build/icon.ico",
-      "artifactName": "Waraqa-Setup-${version}.${ext}"
+      "artifactName": "Warqly-Setup-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "shortcutName": "ورقة - Waraqa",
+      "shortcutName": "ورقلي - Warqly",
       "installerLanguages": ["ar_SA", "en_US"],
       "language": "1025"
     }

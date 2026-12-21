@@ -2,7 +2,7 @@
 /**
  * Runtime environment: website or desktop app.
  *
- * The desktop app (Electron) injects `window.waraqa` through its preload
+ * The desktop app (Electron) injects `window.warqly` through its preload
  * script with the address of the API it started on this computer. The same
  * build of the site therefore works online and offline.
  */
@@ -16,15 +16,15 @@ interface DesktopBridge {
 
 declare global {
   interface Window {
-    waraqa?: DesktopBridge;
+    warqly?: DesktopBridge;
   }
 }
 
 export function isDesktop(): boolean {
-  return typeof window !== "undefined" && window.waraqa?.desktop === true;
+  return typeof window !== "undefined" && window.warqly?.desktop === true;
 }
 
 export function apiUrl(): string {
-  if (typeof window !== "undefined" && window.waraqa?.apiUrl) return window.waraqa.apiUrl;
+  if (typeof window !== "undefined" && window.warqly?.apiUrl) return window.warqly.apiUrl;
   return process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 }

@@ -26,7 +26,7 @@ class Settings:
     # Storage: "local" (default) or "s3" (MinIO / AWS S3).
     storage: str = os.getenv("STORAGE", "local")
     s3_endpoint: str = os.getenv("S3_ENDPOINT", "")
-    s3_bucket: str = os.getenv("S3_BUCKET", "waraqa")
+    s3_bucket: str = os.getenv("S3_BUCKET", "warqly")
     s3_access_key: str = os.getenv("S3_ACCESS_KEY", "")
     s3_secret_key: str = os.getenv("S3_SECRET_KEY", "")
     # Queue: empty = in-process threads; set to a Redis URL to use Celery workers.
@@ -49,7 +49,7 @@ class Settings:
 
     @property
     def db_url(self) -> str:
-        return self.database_url or f"sqlite:///{(self.data_dir / 'waraqa.db').as_posix()}"
+        return self.database_url or f"sqlite:///{(self.data_dir / 'warqly.db').as_posix()}"
 
 
 settings = Settings()

@@ -17,7 +17,7 @@ export function isLocale(value: string): value is Locale {
 export const dir = (locale: Locale) => (locale === "ar" ? "rtl" : "ltr");
 
 const ar = {
-  brand: "ورقة",
+  brand: "ورقلي",
   tagline: "ملفاتك، على مكتبك.",
   heroSub: "ادمج وقسّم واضغط وحوّل، واستخرج النص العربي من الصفحات الممسوحة. كل ذلك على جهازك.",
   searchPlaceholder: "ابحث عن أداة…",
@@ -89,7 +89,7 @@ const ar = {
 type Dict = typeof ar;
 
 const en: Dict = {
-  brand: "Waraqa",
+  brand: "Warqly",
   tagline: "Your files, on your desk.",
   heroSub: "Merge, split, compress and convert — and pull Arabic text out of scanned pages. All on your own computer.",
   searchPlaceholder: "Search tools…",

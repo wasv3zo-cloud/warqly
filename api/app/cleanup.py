@@ -8,7 +8,7 @@ from sqlalchemy import select
 from .db import SessionLocal, Task, utcnow
 from .storage import get_storage
 
-log = logging.getLogger("waraqa.cleanup")
+log = logging.getLogger("warqly.cleanup")
 
 
 def delete_task(db, task: Task) -> None:

@@ -1,5 +1,5 @@
 /**
- * Waraqa desktop — Electron main process.
+ * Warqly desktop — Electron main process.
  *
  * Start-up sequence:
  *   1. pick two free local ports;
@@ -95,7 +95,7 @@ function startApi(port, uiOrigin, key) {
   const bundled = path.join(paths.runtime, "python.exe");
   const command = WIN && fs.existsSync(bundled)
     ? bundled
-    : process.env.WARAQA_PYTHON || (WIN ? "python" : "python3");
+    : process.env.WARQLY_PYTHON || (WIN ? "python" : "python3");
   const args = ["desktop_entry.py"];
 
   // stdin stays open: when this app exits, the API sees EOF and stops itself.
@@ -106,19 +106,22 @@ function startApi(port, uiOrigin, key) {
   apiProcess.on("exit", (code) => {
     apiProcess = null;
     if (code && mainWindow && !app.isQuitting) {
-      dialog.showErrorBox("ورقة", "توقف محرّك المعالجة بشكل غير متوقع. أعد تشغيل التطبيق.");
+      dialog.showErrorBox("ورقلي", "توقف محرّك المعالجة بشكل غير متوقع. أعد تشغيل التطبيق.");
     }
   });
 }
 
-/** The main window: made when first needed, let go some minutes after it was closed. */
+/**
+ * The main window: made when first needed, let go some minutes after it was closed.
+ * Returns when its page is drawn; the caller shows it.
+ */
 function createWindow(slug) {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 860,
     minWidth: 900,
     minHeight: 600,
-    title: "ورقة",
+    title: "ورقلي",
     icon: ICON,
     backgroundColor: "#f8fafc",
     autoHideMenuBar: true,
@@ -145,8 +148,7 @@ function createWindow(slug) {
     }
   });
 
-  mainWindow.once("ready-to-show", () => mainWindow?.show());
-  // Closing keeps Waraqa in the tray; "خروج" in the tray menu really quits.
+  // Closing keeps Warqly in the tray; "خروج" in the tray menu really quits.
   // The hidden page keeps its work for a while, then its memory goes back to the system.
   let letGo;
   mainWindow.on("close", (e) => {
@@ -154,7 +156,7 @@ function createWindow(slug) {
     e.preventDefault();
     mainWindow.hide();
     clearTimeout(letGo);
-    const after = Number(process.env.WARAQA_KEEP_MS) || 5 * 60_000;
+    const after = Number(process.env.WARQLY_KEEP_MS) || 5 * 60_000;
     const free = async () => {
       const busy = await mainWindow?.webContents.executeJavaScript('!!document.querySelector("[aria-busy=true]")').catch(() => false);
       if (!mainWindow || mainWindow.isVisible()) return;
@@ -166,15 +168,35 @@ function createWindow(slug) {
   mainWindow.on("show", () => clearTimeout(letGo));
   mainWindow.on("closed", () => { clearTimeout(letGo); mainWindow = null; });
   mainWindow.loadURL(`${uiBase}/ar/${slug ? `${slug}/` : ""}`);
+  return new Promise((resolve) => {
+    mainWindow.once("ready-to-show", resolve);
+    setTimeout(resolve, 8000);  // a page that never says it is ready is shown all the same
+  });
 }
 
+/** The start screen; its page draws the logo and a progress bar (see splash.html). */
 function showLoading() {
-  const splash = new BrowserWindow({ width: 360, height: 220, frame: false, resizable: false, backgroundColor: "#ffffff" });
-  const html = `<!doctype html><meta charset="utf-8"><body dir="rtl" style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:Segoe UI,Tahoma,sans-serif;color:#0f172a">
-    <div style="width:56px;height:56px;border-radius:14px;background:#0F6B55;color:#fff;font-size:32px;display:flex;align-items:center;justify-content:center">و</div>
-    <p style="margin-top:18px;font-size:18px;font-weight:700">ورقة</p><p style="color:#64748b;margin:0">جارٍ التشغيل…</p></body>`;
-  splash.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-  return splash;
+  const splash = new BrowserWindow({
+    width: 380, height: 340, frame: false, transparent: true, resizable: false, hasShadow: false, show: false,
+    alwaysOnTop: true, skipTaskbar: false, title: "ورقلي", icon: ICON,
+    webPreferences: { contextIsolation: true, sandbox: true },
+  });
+  splash.loadFile(path.join(__dirname, "splash.html"));
+  splash.once("ready-to-show", () => { if (!splash.isDestroyed()) splash.show(); });
+  const tell = (code) => (splash.isDestroyed() ? Promise.resolve() : splash.webContents.executeJavaScript(code).catch(() => {}));
+  const within = (ms, job) => Promise.race([job, new Promise((r) => setTimeout(r, ms))]);  // never hold the app up
+  return {
+    step: (fraction, words) => tell(`step(${fraction}, ${JSON.stringify(words)})`),
+    /** Fills the bar, lets `reveal` show what comes next underneath, then fades away. */
+    async leave(reveal) {
+      await within(900, tell("full()"));
+      reveal?.();
+      if (!splash.isDestroyed()) splash.moveTop();
+      await within(700, tell("bye()"));
+      if (!splash.isDestroyed()) splash.destroy();
+    },
+    destroy: () => { if (!splash.isDestroyed()) splash.destroy(); },
+  };
 }
 
 // ------------------------------------------------------------ tray menu --
@@ -223,7 +245,7 @@ let menuFiles = [];  // files the menu was opened on from Explorer
 
 function showMain(slug) {
   if (!uiBase) return;  // still starting up
-  if (!mainWindow) return createWindow(slug);
+  if (!mainWindow) return createWindow(slug).then(() => mainWindow?.show());
   if (slug) mainWindow.loadURL(`${uiBase}/ar/${slug}/`);
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
@@ -285,9 +307,9 @@ function firstRunHint(shortcutOk) {
   try { fs.writeFileSync(marker, new Date().toISOString()); } catch { /* read-only profile: show it again next time */ }
   if (!WIN) return;
   const content = shortcutOk
-    ? `انقر أيقونة ورقة بجانب الساعة، أو اضغط ${SHORTCUT_LABEL}، لفتح القائمة السريعة. إن لم تظهر الأيقونة فانقر السهم ^ ثم اسحبها إلى شريط المهام.`
-    : "انقر أيقونة ورقة بجانب الساعة لفتح القائمة السريعة. إن لم تظهر فانقر السهم ^ ثم اسحبها إلى شريط المهام.";
-  tray.displayBalloon({ title: "ورقة تعمل الآن", content, iconType: "info" });
+    ? `انقر أيقونة ورقلي بجانب الساعة، أو اضغط ${SHORTCUT_LABEL}، لفتح القائمة السريعة. إن لم تظهر الأيقونة فانقر السهم ^ ثم اسحبها إلى شريط المهام.`
+    : "انقر أيقونة ورقلي بجانب الساعة لفتح القائمة السريعة. إن لم تظهر فانقر السهم ^ ثم اسحبها إلى شريط المهام.";
+  tray.displayBalloon({ title: "ورقلي يعمل الآن", content, iconType: "info" });
 }
 
 function createTray() {
@@ -301,14 +323,14 @@ function createTray() {
   // The page closes itself after a few idle seconds instead (see radial.html).
 
   tray = new Tray(ICON);
-  tray.setToolTip("ورقة — انقر لفتح القائمة السريعة");
+  tray.setToolTip("ورقلي — انقر لفتح القائمة السريعة");
   tray.on("click", () => toggleRadial());
   // Another app may already own the shortcut; the menu then works from the tray icon only.
   const shortcutOk = globalShortcut.register(SHORTCUT, () => toggleRadial(true));
   const LOGIN = { args: ["--hidden"] }; // read and written with the same args, or Windows reports another entry
   const login = () => app.getLoginItemSettings(LOGIN).openAtLogin;
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: "فتح ورقة", click: () => showMain() },
+    { label: "فتح ورقلي", click: () => showMain() },
     { label: shortcutOk ? `القائمة السريعة (${SHORTCUT_LABEL})` : "القائمة السريعة", click: () => toggleRadial(true) },
     { label: "التشغيل مع بدء ويندوز", type: "checkbox", checked: login(),
       click: (item) => app.setLoginItemSettings({ ...LOGIN, openAtLogin: item.checked }) },
@@ -378,20 +400,20 @@ async function handleQuick(tool, files) {
   } catch (err) {
     radial.busy = false;
     radialState("error", /toolUnavailable/.test(err.message) && quick.slug === "office-to-pdf"
-      ? "يحتاج LibreOffice المجاني: ثبّته من libreoffice.org ثم أعد تشغيل ورقة"
+      ? "يحتاج LibreOffice المجاني: ثبّته من libreoffice.org ثم أعد تشغيل ورقلي"
       : "تعذّرت المعالجة. افتح الأداة لمعرفة السبب.");
   }
 }
 
 /**
- * Explorer's right-click menu runs `Waraqa.exe --quick menu <file>` once per selected file,
+ * Explorer's right-click menu runs `Warqly.exe --quick menu <file>` once per selected file,
  * so files arriving within a short moment are gathered into one menu (one merge).
  * `menu` opens the quick menu at the pointer on those files; a tool name runs it directly.
  */
 const incoming = { tool: null, files: [], timer: null };
 function takeArgs(argv) {
   if (argv.includes("--open")) return showMain();
-  if (argv.includes("--radial")) return toggleRadial(true);  // desktop right-click "فتح ورقة"
+  if (argv.includes("--radial")) return toggleRadial(true);  // desktop right-click "فتح ورقلي"
   const i = argv.indexOf("--quick");
   if (i < 0) return;
   const tool = argv[i + 1];
@@ -409,35 +431,41 @@ function takeArgs(argv) {
   };
   incoming.timer = setTimeout(flush, 700);
 }
-ipcMain.handle("waraqa:take-files", () => { const f = pendingFiles; pendingFiles = []; return f; });
+ipcMain.handle("warqly:take-files", () => { const f = pendingFiles; pendingFiles = []; return f; });
 
-ipcMain.on("waraqa:config", (event) => {
+ipcMain.on("warqly:config", (event) => {
   event.returnValue = config;
 });
 
 app.whenReady().then(async () => {
   // Downloads show the normal "Save as" dialog; automated tests can set a fixed folder.
   session.defaultSession.on("will-download", (_event, item) => {
-    if (process.env.WARAQA_DOWNLOAD_DIR) item.setSavePath(path.join(process.env.WARAQA_DOWNLOAD_DIR, item.getFilename()));
+    if (process.env.WARQLY_DOWNLOAD_DIR) item.setSavePath(path.join(process.env.WARQLY_DOWNLOAD_DIR, item.getFilename()));
   });
 
-  const splash = showLoading();
+  const quiet = process.argv.includes("--hidden");  // started with Windows: straight to the tray
+  const splash = quiet ? null : showLoading();
   try {
     const [uiPort, apiPort] = await Promise.all([freePort(), freePort()]);
-    const uiUrl = await startStaticServer(paths.web, uiPort);
-    uiBase = uiUrl;
+    uiBase = await startStaticServer(paths.web, uiPort);
     const key = crypto.randomBytes(24).toString("hex");  // part of the address: the engine refuses requests without it
     config.apiUrl = `http://127.0.0.1:${apiPort}/${key}`;
-    startApi(apiPort, uiUrl, key);
+    startApi(apiPort, uiBase, key);
+    splash?.step(0.3, "جارٍ تجهيز المحرّك…");
+    // The window loads while the engine starts, and appears once both are ready.
+    const wanted = !["--hidden", "--quick", "--radial"].some((a) => process.argv.includes(a));
+    const page = wanted ? createWindow() : null;
+    page?.then(() => splash?.step(0.55));
     await waitForHealth(`${config.apiUrl}/health`, 60_000);
-    if (!["--hidden", "--quick", "--radial"].some((a) => process.argv.includes(a)) && !mainWindow) createWindow();
+    splash?.step(0.85, "جارٍ فتح الواجهة…");
+    await page;
+    await splash?.leave(() => { if (wanted) mainWindow?.show(); });
     createTray();
     radial.webContents.once("did-finish-load", () => takeArgs(process.argv));  // started from the right-click menu
   } catch (err) {
-    dialog.showErrorBox("ورقة", `تعذّر تشغيل التطبيق:\n${err.message}`);
+    splash?.destroy();
+    dialog.showErrorBox("ورقلي", `تعذّر تشغيل التطبيق:\n${err.message}`);
     app.quit();
-  } finally {
-    splash.destroy();
   }
 });
 
@@ -448,5 +476,5 @@ app.on("before-quit", () => {
   if (apiProcess) apiProcess.kill();
 });
 
-// The tray keeps Waraqa running when its window is closed.
+// The tray keeps Warqly running when its window is closed.
 app.on("window-all-closed", () => {});

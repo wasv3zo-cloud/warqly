@@ -69,7 +69,7 @@ async function waitForHealth(url, timeoutMs) {
     } catch {
       /* not up yet */
     }
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error("لم يستجب محرّك المعالجة خلال الوقت المحدد.");
 }

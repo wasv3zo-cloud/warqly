@@ -1,5 +1,5 @@
 """
-Waraqa HTTP API.
+Warqly HTTP API.
 
 Flow for a server-side tool:
   POST   /tasks                     → create a task for a tool, get its id
@@ -62,7 +62,7 @@ async def lifespan(_app: FastAPI):
         job.cancel()
 
 
-app = FastAPI(title="Waraqa API", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="Warqly API", version="0.2.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,

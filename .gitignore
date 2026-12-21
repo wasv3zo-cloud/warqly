@@ -18,3 +18,5 @@ api/.build-venv
 release/
 e2e/out
 !e2e/files/*
+
+api/celerybeat-schedule*

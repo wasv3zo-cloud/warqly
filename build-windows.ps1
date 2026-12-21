@@ -1,5 +1,5 @@
 <#
-  Builds the Waraqa desktop installer for Windows: desktop\dist\Waraqa-Setup-<version>.exe
+  Builds the Warqly desktop installer for Windows: desktop\dist\Warqly-Setup-<version>.exe
 
   Needs on this computer (once):
     - Python 3.12+  (python.org, tick "Add to PATH")
@@ -41,7 +41,7 @@ if (-not (Test-Path ".build-venv")) { python -m venv .build-venv }
 .\.build-venv\Scripts\python -m pip install --upgrade pip | Out-Null
 .\.build-venv\Scripts\python -m pip install -r requirements.txt pyinstaller==6.22.3
 if ($LASTEXITCODE) { Fail "pip install failed." }
-.\.build-venv\Scripts\pyinstaller waraqa-api.spec --noconfirm --log-level WARN
+.\.build-venv\Scripts\pyinstaller warqly-api.spec --noconfirm --log-level WARN
 if ($LASTEXITCODE) { Fail "PyInstaller failed." }
 Pop-Location
 
@@ -67,6 +67,6 @@ Step 5 "Creating the installer"
 npm.cmd run dist:win; if ($LASTEXITCODE) { Fail "electron-builder failed." }
 Pop-Location
 
-$setup = Get-ChildItem "$root\desktop\dist\Waraqa-Setup-*.exe" | Select-Object -First 1
+$setup = Get-ChildItem "$root\desktop\dist\Warqly-Setup-*.exe" | Select-Object -First 1
 Write-Host "`nDone: $($setup.FullName)" -ForegroundColor Green
 explorer.exe "/select,`"$($setup.FullName)`""

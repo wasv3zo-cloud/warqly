@@ -2,5 +2,5 @@
 import os
 import tempfile
 
-os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="waraqa-test-")
+os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="warqly-test-")
 os.environ["RETENTION_MINUTES"] = "60"

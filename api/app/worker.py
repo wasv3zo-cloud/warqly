@@ -10,7 +10,7 @@ from .config import settings
 from .db import init_db
 from .processing import process_task
 
-celery_app = Celery("waraqa", broker=settings.redis_url, backend=None)
+celery_app = Celery("warqly", broker=settings.redis_url, backend=None)
 celery_app.conf.update(task_acks_late=True, worker_prefetch_multiplier=1)
 celery_app.conf.beat_schedule = {"cleanup": {"task": "app.worker.cleanup_job", "schedule": 300.0}}
 

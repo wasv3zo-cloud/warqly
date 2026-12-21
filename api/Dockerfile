@@ -15,8 +15,8 @@ RUN pip install --no-cache-dir -r requirements-prod.txt
 COPY app ./app
 
 # Run as an unprivileged user: the API handles untrusted uploads.
-RUN useradd --create-home waraqa && mkdir -p /data && chown waraqa /data
-USER waraqa
+RUN useradd --create-home warqly && mkdir -p /data && chown warqly /data
+USER warqly
 ENV DATA_DIR=/data
 
 EXPOSE 8000

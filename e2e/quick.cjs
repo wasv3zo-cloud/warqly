@@ -8,7 +8,7 @@ const os = require("os");
 const path = require("path");
 const assert = require("node:assert");
 
-const work = fs.mkdtempSync(path.join(os.tmpdir(), "waraqa-quick-"));
+const work = fs.mkdtempSync(path.join(os.tmpdir(), "warqly-quick-"));
 const file = (name, as) => { const to = path.join(work, as); fs.copyFileSync(path.join(__dirname, "files", name), to); return to; };
 const args = [path.join(__dirname, "..", "desktop"), "--no-sandbox", `--user-data-dir=${path.join(work, ".profile")}`];
 const again = (...extra) => spawn(process.env.ELECTRON, [...args, ...extra], { stdio: "ignore" });
@@ -16,14 +16,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, test) => { for (let i = 0; i < 150; i++) { const v = await test(); if (v) return v; await wait(200); } throw new Error(`timed out: ${what}`); };
 
 (async () => {
-  const app = await electron.launch({ executablePath: process.env.ELECTRON, args: [...args, "--hidden"], env: { ...process.env, WARAQA_KEEP_MS: "1500" } });
+  const app = await electron.launch({ executablePath: process.env.ELECTRON, args: [...args, "--hidden"], env: { ...process.env, WARQLY_KEEP_MS: "1500" } });
   const menu = await until("quick menu page", () => app.windows().find((w) => w.url().endsWith("radial.html")));
   const labels = (sel) => menu.locator(sel).evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
   await wait(1000);
 
   // Two PDFs selected → one menu on both; every type can be made from a PDF.
   again("--quick", "menu", file("04.pdf", "عقد 1.pdf")); again("--quick", "menu", file("05.pdf", "عقد 2.pdf"));
-  await until("menu on two files", async () => (await menu.locator("#count").textContent()) === "2 ملفات");
+  await until("menu on two files", async () => (await menu.locator("#count").textContent()) === "ملفان");
   assert.deepEqual(await labels(".cat"), ["PDF", "Word", "PowerPoint", "Excel"]);
   await menu.locator(".cat").first().dispatchEvent("click");
   await wait(600);

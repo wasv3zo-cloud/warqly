@@ -4,6 +4,6 @@ import { useEffect, useState } from "react";
 
 export function AppVersion() {
   const [version, setVersion] = useState("");
-  useEffect(() => setVersion(window.waraqa?.version ?? ""), []);
+  useEffect(() => setVersion(window.warqly?.version ?? ""), []);
   return version ? <span dir="ltr">v{version}</span> : null;
 }

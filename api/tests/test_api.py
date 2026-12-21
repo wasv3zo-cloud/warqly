@@ -106,7 +106,7 @@ def test_target_size_stops_at_the_first_step_that_fits(tmp_path, monkeypatch):
 
 @pytest.mark.skipif(not TOOLS["office-to-pdf"].is_available(), reason="LibreOffice not installed")
 def test_office_to_pdf(client):
-    rtf = rb"{\rtf1\ansi Hello Waraqa\par}"
+    rtf = rb"{\rtf1\ansi Hello Warqly\par}"
     tid, state = run(client, "office-to-pdf", [("doc.rtf", rtf, "application/rtf")])
     assert state["output_name"] == "doc.pdf"
     assert client.get(f"/tasks/{tid}/download").content.startswith(b"%PDF")
