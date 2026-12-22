@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/banner.png" alt="ورقلي: أدوات PDF عربية أولًا، على جهازك. 27 أداة، دون إنترنت، دون حساب" width="100%"></p>
 
 <p align="center">
-  <a href="../../releases/latest/download/Warqly-Setup.exe"><img src="docs/download.png" alt="تنزيل ورقلي لويندوز" width="340"></a>
+  <a href="../../releases/latest/download/Warqly-Setup-1.6.3.exe"><img src="docs/download.png" alt="تنزيل ورقلي لويندوز" width="340"></a>
 </p>
 
 <p align="center" dir="rtl">الإصدار 1.6.3 · 191 ميجابايت · <a href="../../releases">كل الإصدارات</a></p>
@@ -61,7 +61,7 @@
 
 <h2 id="install">التثبيت</h2>
 
-1. **نزّل** [المثبّت](../../releases/latest/download/Warqly-Setup.exe) وشغّله. لا يحتاج صلاحيات المسؤول.
+1. **نزّل** [المثبّت](../../releases/latest/download/Warqly-Setup-1.6.3.exe) وشغّله. لا يحتاج صلاحيات المسؤول.
 2. **إن ظهر تحذير من ويندوز** فاختر «مزيد من المعلومات» ثم «تشغيل على أي حال». يظهر التحذير لأن المثبّت غير موقّع رقميًا بعد.
 3. **اضغط بالزر الأيمن** على أي ملف PDF، واختر «ورقلي».
 
@@ -101,6 +101,6 @@
 
 **Warqly** is an offline PDF toolkit for Windows 10 and 11, built Arabic-first, with an English interface too. It has 27 tools: merge, split, compress, sign, redact, OCR, and conversion to and from Word, Excel and PowerPoint. PDF to Word keeps Arabic word order, diacritics, tables and colours. Right-click a file to open the tools that fit it; the result is saved next to the original. Files never leave your computer, and there is no account.
 
-**[Download for Windows](../../releases/latest/download/Warqly-Setup.exe)** · [Build and contribute](CONTRIBUTING.md)
+**[Download for Windows](../../releases/latest/download/Warqly-Setup-1.6.3.exe)** · [Build and contribute](CONTRIBUTING.md)
 
 <p align="center"><a href="LICENSE">AGPL-3.0</a> · <a href="CONTRIBUTING.md">للمطورين</a></p>
