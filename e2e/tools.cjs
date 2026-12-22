@@ -73,6 +73,10 @@ const CASES = [
   const http = require("node:http");  // sent as written: a browser would tidy "/%" first
   const odd = await new Promise((r) => http.get(`${origin}/%`, (res) => r(res.statusCode)).on("error", (e) => r(e.code)));
   if (bare !== 403 && bare !== "refused") errors.push(`engine answered without its key: ${bare}`);
+  for (const p of ["privacy", "compress-pdf"]) for (const l of ["ar", "en"]) {  // the first paint counts too
+    const html = await page.evaluate((u) => fetch(u).then((r) => r.text()), `${origin}/${l}/${p}/`);
+    if (/خادم آمن|خلال ساعة|secure server|within an hour/.test(html)) errors.push(`${l}/${p} speaks of a server`);
+  }
   if (odd !== 400) errors.push(`page server on a malformed address: ${odd}`);
 
   let failed = 0;

@@ -3,8 +3,8 @@
  * Runtime environment: website or desktop app.
  *
  * The desktop app (Electron) injects `window.warqly` through its preload
- * script with the address of the API it started on this computer. The same
- * build of the site therefore works online and offline.
+ * script with the address of the API it started on this computer. Its copy of the
+ * site is built by `npm run export`, so even the first paint says files stay here.
  */
 
 interface DesktopBridge {
@@ -21,7 +21,7 @@ declare global {
 }
 
 export function isDesktop(): boolean {
-  return typeof window !== "undefined" && window.warqly?.desktop === true;
+  return process.env.NEXT_PUBLIC_DESKTOP === "1";
 }
 
 export function apiUrl(): string {

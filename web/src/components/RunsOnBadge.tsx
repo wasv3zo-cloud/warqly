@@ -4,15 +4,11 @@
  * On the website, server tools upload the file; in the desktop app every tool
  * runs on the user's computer, so all tools get the local badge.
  */
-import { useEffect, useState } from "react";
 import type { Dict } from "@/lib/i18n";
 import { isDesktop } from "@/lib/runtime";
 
 export function RunsOnBadge({ runsOn, t }: { runsOn: "client" | "server"; t: Dict }) {
-  // Decided after mount so the pre-rendered HTML and the first client render match.
-  const [desktop, setDesktop] = useState(false);
-  useEffect(() => setDesktop(isDesktop()), []);
-  const local = runsOn === "client" || desktop;
+  const local = runsOn === "client" || isDesktop();
   return (
     <p className={`inline-flex items-center gap-2 text-sm ${local ? "text-accent" : "text-ink-soft"}`}>
       <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden>

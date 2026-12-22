@@ -81,6 +81,7 @@ Function ${UN}CleanDir
     Delete "$R0\LICENSE.txt"
     Delete "$R0\LICENSE.electron.txt"
     Delete "$R0\LICENSES.chromium.html"
+    Delete "$R0\LICENSES.third-party.md"
     RMDir "$R0"
 FunctionEnd
 !macroend

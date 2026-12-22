@@ -155,8 +155,36 @@ const en: Dict = {
 
 const dictionaries: Record<Locale, Dict> = { ar, en };
 
+const desktopBuild = process.env.NEXT_PUBLIC_DESKTOP === "1";  // set by `npm run export`
+
+/** The desktop app's own words where the website speaks of a server: there is none. */
+const onDesktop: Record<Locale, Partial<Dict>> = {
+  ar: {
+    serverBadge: ar.localBadge,
+    toolUnavailable: "هذه الأداة غير متاحة على هذا الجهاز.",
+    serverDown: "توقّف محرّك المعالجة. أعد تشغيل التطبيق ثم حاول مجدداً.",
+    ocrLanguageMissing: "حزمة اللغة المطلوبة غير مثبّتة مع Tesseract.",
+    privacyBody: [
+      "تعمل أدوات ورقلي كلها على جهازك. لا يُرسل ملفك إلى أي خادم، ولا يتصل التطبيق بالإنترنت.",
+      "يحفظ التطبيق نسخاً مؤقتة من ملفاتك على جهازك أثناء العمل، ويحذفها بعد 15 دقيقة، أو عند اختيار «خروج» من أيقونته بجانب الساعة.",
+      "لا حساب، ولا إعلانات، ولا تتبّع.",
+    ],
+  },
+  en: {
+    serverBadge: en.localBadge,
+    toolUnavailable: "This tool isn't available on this computer.",
+    serverDown: "The processing engine stopped. Restart the app, then try again.",
+    ocrLanguageMissing: "The required language pack isn't installed with Tesseract.",
+    privacyBody: [
+      "All of Warqly's tools run on your computer. Your file is never sent to a server, and the app doesn't connect to the internet.",
+      "While it works, the app keeps temporary copies of your files on your computer. It deletes them after 15 minutes, or when you choose Quit from its icon by the clock.",
+      "No account, no ads, no tracking.",
+    ],
+  },
+};
+
 export function getDict(locale: Locale): Dict {
-  return dictionaries[locale];
+  return desktopBuild ? { ...dictionaries[locale], ...onDesktop[locale] } : dictionaries[locale];
 }
 
 export type { Dict };
