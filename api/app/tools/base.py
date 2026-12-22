@@ -46,7 +46,8 @@ def find_program(explicit: str, *names: str, windows_dirs: tuple[str, ...] = ())
 def run_command(args: list[str], timeout: int = 180) -> None:
     """Runs an external program; raises on failure or timeout without leaking its output to users."""
     try:
-        subprocess.run(args, check=True, capture_output=True, timeout=timeout)
+        # stdin: the engine is always reading its own, and on Windows a helper sharing it would wait forever.
+        subprocess.run(args, check=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         raise ToolUserError("timeout") from exc
     except subprocess.CalledProcessError as exc:

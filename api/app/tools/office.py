@@ -50,7 +50,7 @@ def _microsoft(src: Path, dest: Path) -> bool:
         return False
     try:
         subprocess.run([sys.executable, office_com.__file__, str(src.resolve()), str(dest.resolve()), str(TIMEOUT)],
-                       check=True, capture_output=True, timeout=TIMEOUT + 30)
+                       check=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=TIMEOUT + 30)  # stdin: see run_command
     except subprocess.CalledProcessError as exc:
         if exc.returncode == office_com.TOO_SLOW:
             raise ToolUserError("timeout") from exc

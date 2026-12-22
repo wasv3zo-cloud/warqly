@@ -25,7 +25,7 @@ def installed_languages() -> frozenset[str]:
     if not exe:
         return frozenset()
     try:
-        out = subprocess.run([exe, "--list-langs"], capture_output=True, text=True, timeout=20).stdout
+        out = subprocess.run([exe, "--list-langs"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=20).stdout
     except (OSError, subprocess.SubprocessError):
         return frozenset()
     return frozenset(line.strip() for line in out.splitlines()[1:] if line.strip())
@@ -50,7 +50,7 @@ def page_to_text(image: Path, lang: str) -> str:
     try:
         result = subprocess.run(
             [tesseract(), str(image), "stdout", "-l", lang, "--psm", "3"],
-            capture_output=True, timeout=180, check=True,
+            capture_output=True, stdin=subprocess.DEVNULL, timeout=180, check=True,
         )
     except subprocess.TimeoutExpired as exc:
         raise ToolUserError("timeout") from exc

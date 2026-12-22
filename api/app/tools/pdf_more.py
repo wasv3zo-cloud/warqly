@@ -186,7 +186,7 @@ def to_pdfa(inputs: list[Path], workdir: Path, _opts: PdfaOptions) -> list[Path]
     cmd = [gs, "-dPDFA=2", "-dBATCH", "-dNOPAUSE", "-dSAFER", "-dQUIET", "-sDEVICE=pdfwrite",
            "-sColorConversionStrategy=RGB", "-dPDFACompatibilityPolicy=1", f"-sOutputFile={dest}", str(src)]
     try:
-        subprocess.run(cmd, check=True, capture_output=True, timeout=300)
+        subprocess.run(cmd, check=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=300)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         raise ToolUserError("convertFailed") from exc
     return [dest]
