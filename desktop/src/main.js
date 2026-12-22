@@ -73,17 +73,25 @@ function runtimeEnv() {
   };
 }
 
+const dataDir = () => path.join(app.getPath("userData"), "data");
+function clearData() {
+  try {
+    fs.rmSync(dataDir(), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  } catch { /* a helper program still holds a file: the next start clears it */ }
+}
+
 function startApi(port, uiOrigin, key) {
-  const dataDir = path.join(app.getPath("userData"), "data");
-  // Files are temporary: clear anything left over from the previous session.
-  fs.rmSync(path.join(dataDir, "files"), { recursive: true, force: true });
-  fs.mkdirSync(dataDir, { recursive: true });
+  // Everything here is temporary. It goes when the app quits (see will-quit); this clears what a crash left.
+  clearData();
+  const temp = path.join(dataDir(), "tmp");  // the tools' own work files too, so they go with the rest
+  fs.mkdirSync(temp, { recursive: true });
 
   const env = {
     ...process.env,
     ...runtimeEnv(),
     PORT: String(port),
-    DATA_DIR: dataDir,
+    DATA_DIR: dataDir(),
+    TEMP: temp, TMP: temp, TMPDIR: temp,
     CORS_ORIGINS: uiOrigin,
     ACCESS_KEY: key,
     MAX_MB: "500",
@@ -136,13 +144,14 @@ function createWindow(slug) {
   mainWindow.setMenu(null);
 
   // Stay inside the app; real web links (e.g. libreoffice.org) open in the browser.
-  const origin = new URL(uiBase).origin;
+  const originOf = (url) => { try { return new URL(url).origin; } catch { return ""; } };
+  const origin = originOf(uiBase);
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/.test(url) && !url.startsWith(origin)) shell.openExternal(url);
+    if (/^https?:/.test(url) && originOf(url) !== origin) shell.openExternal(url);
     return { action: "deny" };
   });
   mainWindow.webContents.on("will-navigate", (event, url) => {
-    if (!url.startsWith(origin)) {
+    if (originOf(url) !== origin) {
       event.preventDefault();
       if (/^https?:/.test(url)) shell.openExternal(url);
     }
@@ -438,6 +447,9 @@ ipcMain.on("warqly:config", (event) => {
 });
 
 app.whenReady().then(async () => {
+  // The switches above don't cover a computer that reaches the internet through a proxy.
+  session.defaultSession.setSpellCheckerEnabled(false);  // or Chromium fetches a dictionary
+  await session.defaultSession.setProxy({ mode: "direct" });
   // Downloads show the normal "Save as" dialog; automated tests can set a fixed folder.
   let saveDir = app.getPath("downloads");
   session.defaultSession.on("will-download", (_event, item) => {
@@ -480,11 +492,17 @@ app.whenReady().then(async () => {
   }
 });
 
-app.on("will-quit", () => globalShortcut.unregisterAll());
+app.on("before-quit", () => { app.isQuitting = true; });
 
-app.on("before-quit", () => {
-  app.isQuitting = true;
-  if (apiProcess) apiProcess.kill();
+// The engine stops first, then the copies of the user's files go; only then does the app end.
+app.on("will-quit", (event) => {
+  event.preventDefault();
+  globalShortcut.unregisterAll();
+  const end = () => { clearData(); app.exit(0); };
+  if (!apiProcess) return end();
+  apiProcess.once("exit", end);
+  setTimeout(end, 4000);  // an engine that won't stop doesn't keep the app open
+  apiProcess.kill();
 });
 
 // The tray keeps Warqly running when its window is closed.

@@ -207,10 +207,9 @@ def process(task_id: str, options: dict | None = None, db: Session = Depends(get
     except ValidationError as exc:
         raise HTTPException(422, "invalidOptions") from exc
 
-    task.options = validated.model_dump()
     task.status = TaskStatus.queued
     db.commit()
-    enqueue(task.id)
+    enqueue(task.id, validated.model_dump())  # never saved: they can hold a password
     return TaskOut.of(task)
 
 

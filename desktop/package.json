@@ -1,7 +1,7 @@
 {
   "name": "warqly-desktop",
   "productName": "Warqly",
-  "version": "1.6.3",
+  "version": "1.6.4",
   "description": "ورقلي — أدوات PDF تعمل على جهازك دون إنترنت",
   "author": "Turki Al-Mutairi",
   "license": "AGPL-3.0-or-later",
@@ -12,7 +12,7 @@
     "dist:win": "electron-builder --win nsis"
   },
   "devDependencies": {
-    "electron": "45.0.0",
+    "electron": "45.8.2",
     "electron-builder": "26.0.12"
   },
   "build": {

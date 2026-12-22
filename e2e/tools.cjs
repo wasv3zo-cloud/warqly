@@ -64,10 +64,16 @@ const CASES = [
   for (let i = 0; i < 200 && !(await shown()); i++) await new Promise((r) => setTimeout(r, 100));
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => { if (/Content Security Policy/.test(m.text())) errors.push(m.text()); });
   const origin = new URL(page.url()).origin;
   const engine = (await page.evaluate(() => window.warqly.apiUrl));
   const bare = await page.evaluate((u) => fetch(new URL("/health", u)).then((r) => r.status, () => "refused"), engine);
   console.log("engine without its key:", bare);
+
+  const http = require("node:http");  // sent as written: a browser would tidy "/%" first
+  const odd = await new Promise((r) => http.get(`${origin}/%`, (res) => r(res.statusCode)).on("error", (e) => r(e.code)));
+  if (bare !== 403 && bare !== "refused") errors.push(`engine answered without its key: ${bare}`);
+  if (odd !== 400) errors.push(`page server on a malformed address: ${odd}`);
 
   let failed = 0;
   for (const [slug, files, setup] of CASES.filter(([s]) => !process.env.ONLY || process.env.ONLY.split(",").includes(s))) {

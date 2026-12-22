@@ -64,6 +64,13 @@ def _number(text: str):
         return text
 
 
+def _add_row(ws, values: list) -> None:
+    ws.append(values)
+    for cell in ws[ws.max_row]:
+        if cell.data_type == "f":  # a PDF must not be able to plant a formula
+            cell.data_type = "s"
+
+
 def to_excel(inputs: list[Path], workdir: Path, _opts: ExcelOptions) -> list[Path]:
     src = inputs[0]
     wb = Workbook()
@@ -74,14 +81,14 @@ def to_excel(inputs: list[Path], workdir: Path, _opts: ExcelOptions) -> list[Pat
             for n, table in enumerate(tables, 1):
                 ws = wb.create_sheet(f"{page.number + 1}" + (f"-{n}" if len(tables) > 1 else ""))
                 for row in table.rows:
-                    ws.append([_number(_cell_text(page, cell)) for cell in row.cells])
+                    _add_row(ws, [_number(_cell_text(page, cell)) for cell in row.cells])
                 ws.sheet_view.rightToLeft = any(line.rtl for line in lines_on(page, clip=table.bbox))
             if not tables:  # no ruled table: one row per text line, so nothing is lost
                 lines = lines_on(page)
                 if lines:
                     ws = wb.create_sheet(str(page.number + 1))
                     for line in lines:
-                        ws.append([line.text])
+                        _add_row(ws, [line.text])
                     ws.sheet_view.rightToLeft = any(line.rtl for line in lines)
     if not wb.worksheets:
         raise ToolUserError("noText")

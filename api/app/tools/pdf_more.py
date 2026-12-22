@@ -6,6 +6,7 @@ import re
 import unicodedata
 import subprocess
 from pathlib import Path
+from urllib.parse import unquote
 
 import pymupdf
 from pptx import Presentation
@@ -65,6 +66,22 @@ def _find(page: pymupdf.Page, patterns: list[re.Pattern]) -> list[list[pymupdf.R
     return hits
 
 
+def _redact_unseen(doc: pymupdf.Document, patterns: list[re.Pattern]) -> None:
+    """The same words where no page shows them: file details, attachments, bookmarks, links, accessibility text."""
+    def hidden(text: str) -> bool:
+        return any(p.search(_fold(text)) for p in patterns)
+
+    doc.set_toc([[level, "█████" if hidden(title) else title, page] for level, title, page in doc.get_toc()])
+    for page in doc:
+        for link in page.get_links():
+            if hidden(unquote(link.get("uri") or link.get("file") or "")):
+                page.delete_link(link)
+    # Images' descriptions and the text copies made for screen readers live in this tree.
+    doc.xref_set_key(doc.pdf_catalog(), "StructTreeRoot", "null")
+    # The invisible text of scanned pages stays: the search above has already covered it.
+    doc.scrub(hidden_text=False, redactions=False, remove_links=False)
+
+
 def redact(inputs: list[Path], workdir: Path, opts: RedactOptions) -> list[Path]:
     src = inputs[0]
     phrases = [p.strip() for p in re.split(r"[\n,،]", opts.words) if p.strip()]
@@ -74,6 +91,7 @@ def redact(inputs: list[Path], workdir: Path, opts: RedactOptions) -> list[Path]
     patterns += [re.compile(PATTERNS[k]) for k in PATTERNS if getattr(opts, k)]
     found = [0] * len(patterns)
     with _open(src) as doc:
+        doc.bake()  # comments and form fields become page content, so the search below sees them too
         if not any(page.get_text().strip() for page in doc):
             raise ToolUserError("noText")
         for page in doc:
@@ -86,6 +104,7 @@ def redact(inputs: list[Path], workdir: Path, opts: RedactOptions) -> list[Path]
             raise ToolUserError("someNotFound")
         if not any(found):
             raise ToolUserError("nothingFound")
+        _redact_unseen(doc, patterns)
         dest = workdir / f"{src.stem}_redacted.pdf"
         doc.save(dest, garbage=4, deflate=True)
     return [dest]

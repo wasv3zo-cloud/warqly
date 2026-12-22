@@ -18,8 +18,8 @@ init_db()
 
 
 @celery_app.task(name="app.worker.process_task_job")
-def process_task_job(task_id: str) -> None:
-    process_task(task_id)
+def process_task_job(task_id: str, options: dict) -> None:
+    process_task(task_id, options)
 
 
 @celery_app.task(name="app.worker.cleanup_job")

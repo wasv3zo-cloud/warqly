@@ -36,29 +36,60 @@ RequestExecutionLevel user
   WriteRegStr HKCU "${FILEMENU}\${EXT}\shell\Warqly\command" "" '"$INSTDIR\Warqly.exe" --quick menu "%1"'
 !macroend
 
-; Removes an earlier copy's program files. Only touches a folder that holds the app's own exe, and
-; only what the app ships; settings and files live in %APPDATA% and are kept.
-!macro CLEAN DIR
-  StrCpy $R0 "${DIR}"
-  Call CleanDir
-!macroend
-Function CleanDir
+; Removes a copy's program files, for an update and for the uninstaller. Only touches a folder that holds
+; the app's own exe, and there only what the app ships, by name: the user may have picked a folder with
+; files of their own in it. Settings live in %APPDATA% and are kept.
+!macro CLEANER UN
+Function ${UN}CleanDir
   IfFileExists "$R0\Waraqa.exe" clean
   IfFileExists "$R0\Warqly.exe" clean
   Return
   clean:
-    RMDir /r "$R0\resources"
-    RMDir /r "$R0\locales"
-    Delete "$R0\*.exe"
-    Delete "$R0\*.dll"
-    Delete "$R0\*.pak"
-    Delete "$R0\*.bin"
-    Delete "$R0\*.dat"
-    Delete "$R0\*.json"
+    RMDir /r "$R0\resources\api"
+    RMDir /r "$R0\resources\runtime"
+    RMDir /r "$R0\resources\web"
+    RMDir /r "$R0\resources\bin"
+    RMDir /r "$R0\resources\app.asar.unpacked"
+    Delete "$R0\resources\app.asar"
+    Delete "$R0\resources\app-update.yml"
+    Delete "$R0\resources\elevate.exe"
+    RMDir "$R0\resources"  ; this and the next RMDirs: only if nothing of the user's is left inside
+    Delete "$R0\locales\*.pak"
+    RMDir "$R0\locales"
+    Delete "$R0\Waraqa.exe"
+    Delete "$R0\Warqly.exe"
+    Delete "$R0\Uninstall.exe"
+    Delete "$R0\Uninstall Waraqa.exe"
+    Delete "$R0\d3dcompiler_47.dll"
+    Delete "$R0\dxcompiler.dll"
+    Delete "$R0\dxil.dll"
+    Delete "$R0\electron_wer.dll"
+    Delete "$R0\ffmpeg.dll"
+    Delete "$R0\libEGL.dll"
+    Delete "$R0\libGLESv2.dll"
+    Delete "$R0\vk_swiftshader.dll"
+    Delete "$R0\vk_swiftshader_icd.json"
+    Delete "$R0\vulkan-1.dll"
+    Delete "$R0\chrome_100_percent.pak"
+    Delete "$R0\chrome_200_percent.pak"
+    Delete "$R0\resources.pak"
+    Delete "$R0\icudtl.dat"
+    Delete "$R0\snapshot_blob.bin"
+    Delete "$R0\v8_context_snapshot.bin"
     Delete "$R0\icon.ico"
-    Delete "$R0\LICENSE*"
-    RMDir "$R0"  ; only if nothing of the user's is left in it
+    Delete "$R0\version"
+    Delete "$R0\LICENSE.txt"
+    Delete "$R0\LICENSE.electron.txt"
+    Delete "$R0\LICENSES.chromium.html"
+    RMDir "$R0"
 FunctionEnd
+!macroend
+!insertmacro CLEANER ""
+!insertmacro CLEANER "un."
+!macro CLEAN DIR
+  StrCpy $R0 "${DIR}"
+  Call CleanDir
+!macroend
 
 !macro STOP
   nsExec::Exec 'taskkill /IM Waraqa.exe /F'
@@ -141,7 +172,9 @@ SectionEnd
 Section "Uninstall"
   !insertmacro STOP
   Sleep 1000
-  RMDir /r "$INSTDIR"
+  StrCpy $R0 "$INSTDIR"
+  Call un.CleanDir
+  RMDir /r "$APPDATA\Warqly\data"  ; working copies of files, if the app was stopped in the middle of a job
   Delete "$DESKTOP\ورقلي.lnk"
   RMDir /r "$SMPROGRAMS\Warqly"
   DeleteRegKey HKCU "${UNINST}"

@@ -39,7 +39,7 @@ def _cancelled(db, task_id: str) -> bool:
         return db.scalar(select(Task.id).where(Task.id == task_id)) is None
 
 
-def process_task(task_id: str) -> None:
+def process_task(task_id: str, options: dict) -> None:
     storage = get_storage()
     with SessionLocal() as db:
         task = db.get(Task, task_id)
@@ -61,7 +61,7 @@ def process_task(task_id: str) -> None:
                     storage.download_to(f.storage_key, local)
                     inputs.append(local)
 
-                opts = tool.options.model_validate(task.options)
+                opts = tool.options.model_validate(options)
                 result = _bundle(tool.run(inputs, workdir, opts), workdir, tool.slug)
 
                 if _cancelled(db, task_id):
@@ -86,14 +86,14 @@ def process_task(task_id: str) -> None:
 _pool: ThreadPoolExecutor | None = None
 
 
-def enqueue(task_id: str) -> None:
+def enqueue(task_id: str, options: dict) -> None:
     """Sends the task to Celery when REDIS_URL is set, otherwise to a local thread pool."""
     if settings.redis_url:
         from .worker import process_task_job  # noqa: PLC0415 — Celery is optional
 
-        process_task_job.delay(task_id)
+        process_task_job.delay(task_id, options)
         return
     global _pool
     if _pool is None:
         _pool = ThreadPoolExecutor(max_workers=settings.workers, thread_name_prefix="warqly-worker")
-    _pool.submit(process_task, task_id)
+    _pool.submit(process_task, task_id, options)

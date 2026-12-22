@@ -2,7 +2,7 @@
 // selected file, while the app is running; then picking a service.
 //   ELECTRON=<path to electron> xvfb-run node e2e/quick.cjs
 const { _electron: electron } = require("playwright");
-const { spawn } = require("node:child_process");
+const { spawn, execSync } = require("node:child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -69,6 +69,19 @@ const until = async (what, test) => { for (let i = 0; i < 150; i++) { const v = 
   again("--open");
   await until("window back", mainPage);
   console.log("ok   closed window is let go and comes back");
-  app.process().kill();
+
+  // Quitting in the middle of a job leaves no copy of the user's files, and no engine running.
+  const data = path.join(work, ".profile", "data");
+  const files = () => (fs.existsSync(data) ? fs.readdirSync(data, { recursive: true }).filter((n) => /\.(pdf|jpg|db)$/.test(n)) : []);
+  await wait(1500);
+  again("--quick", "ocr", file("07.pdf", "ممسوح.pdf"));
+  await until("a job under way", () => files().filter((n) => n.startsWith("tmp")).length);
+  const own = app.process();
+  const engine = Number(execSync(`pgrep -P ${own.pid} -f desktop_entry`).toString());
+  await app.evaluate(({ app: a }) => { setTimeout(() => a.quit(), 0); });
+  await until("app gone", () => own.exitCode !== null);
+  assert.deepEqual(files(), []);
+  assert.throws(() => process.kill(engine, 0));
+  console.log("ok   quitting mid-job leaves nothing behind");
   process.exit(0);
 })().catch((e) => { console.log("FAIL", e.message); process.exit(1); });

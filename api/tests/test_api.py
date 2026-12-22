@@ -236,3 +236,99 @@ def test_cancelled_task_leaves_nothing(client, monkeypatch):
 def test_locked_office_file_says_so(client):
     _, state = run(client, "office-to-pdf", [("a.docx", b"\xd0\xcf\x11\xe0" + b"x" * 600, "application/msword")], expect="failed")
     assert state["error"] == "encrypted"
+
+
+# ------------------------------------------------------------ nothing private left behind --
+
+def everything_in(data: bytes) -> str:
+    """All the text a PDF holds anywhere: page text, every string of every object, every stream."""
+    import pymupdf
+
+    out = [data.decode("latin1")]
+    with pymupdf.open(stream=data) as doc:
+        out += [page.get_text() for page in doc]
+
+    def walk(obj, depth=0):
+        if isinstance(obj, pikepdf.String):
+            out.append(str(obj))
+        elif depth < 40 and isinstance(obj, pikepdf.Array):
+            for item in obj:
+                walk(item, depth + 1) if not getattr(item, "is_indirect", False) else None
+        elif depth < 40 and isinstance(obj, (pikepdf.Dictionary, pikepdf.Stream)):
+            for item in obj.values() if isinstance(obj, pikepdf.Dictionary) else obj.stream_dict.values():
+                walk(item, depth + 1) if not getattr(item, "is_indirect", False) else None
+
+    with pikepdf.open(io.BytesIO(data)) as pdf:
+        for obj in pdf.objects:
+            walk(obj)
+            if isinstance(obj, pikepdf.Stream):
+                raw = obj.read_bytes(decode_level=pikepdf.StreamDecodeLevel.generalized)
+                out += [raw.decode("latin1"), raw.decode("utf-16-be", "ignore")]
+    return "\n".join(out)
+
+
+def test_redaction_reaches_what_no_page_shows(client):
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((72, 72), "Contract with SecretName, 1000 riyals")
+    page.insert_text((72, 90), "SecretName signs here", render_mode=3)  # invisible, as in scanned pages
+    page.add_text_annot((300, 72), "ask SecretName first")
+    page.add_freetext_annot((72, 200, 300, 230), "note: SecretName")
+    field = pymupdf.Widget()
+    field.field_name, field.field_type, field.rect = "who", pymupdf.PDF_WIDGET_TYPE_TEXT, pymupdf.Rect(72, 250, 300, 270)
+    field.field_value = "SecretName"
+    page.add_widget(field)
+    for y, uri in ((300, "mailto:SecretName@example.com"), (330, "https://example.com/keep")):
+        page.insert_link({"kind": pymupdf.LINK_URI, "from": pymupdf.Rect(72, y, 200, y + 15), "uri": uri})
+    doc.new_page().insert_text((72, 72), "second page")
+    doc.set_toc([[1, "About SecretName", 1], [2, "Terms", 2]])
+    doc.set_metadata({"title": "SecretName contract", "author": "SecretName", "keywords": "x"})
+    doc.set_xml_metadata("<x>SecretName</x>")
+    doc.embfile_add("SecretName.txt", b"SecretName inside")
+    tree = doc.get_new_xref()
+    doc.update_object(tree, "<</Type/StructTreeRoot/K<</S/Figure/Alt(photo of SecretName)>>>>")
+    doc.xref_set_key(doc.pdf_catalog(), "StructTreeRoot", f"{tree} 0 R")
+    data = doc.tobytes()
+    assert everything_in(data).count("SecretName") > 8
+
+    tid, _ = run(client, "redact-pdf", [("a.pdf", data, "application/pdf")], {"words": "secretname"})
+    result = client.get(f"/tasks/{tid}/download").content
+    left = everything_in(result)
+    assert "secretname" not in left.lower()
+    assert "1000 riyals" in left and "second page" in left
+    with pymupdf.open(stream=result) as out:
+        assert [t for _, t, _ in out.get_toc()] == ["█████", "Terms"]
+        assert [l["uri"] for l in out[0].get_links()] == ["https://example.com/keep"]
+
+
+def test_passwords_are_never_written_down(client):
+    from app.config import settings
+
+    tid, _ = run(client, "protect-pdf", [("a.pdf", make_pdf(), "application/pdf")], {"password": "Find-me-7731"})
+    with pikepdf.open(io.BytesIO(client.get(f"/tasks/{tid}/download").content), password="Find-me-7731"):
+        pass
+    for f in settings.data_dir.rglob("*"):
+        assert f.is_dir() or b"Find-me-7731" not in f.read_bytes(), f
+
+
+def test_excel_gets_no_formulas_from_a_pdf(client):
+    import openpyxl
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((72, 72), "=cmd|'/c calc'!A1")
+    page.insert_text((72, 100), "plain")
+    table = doc.new_page()  # a ruled table takes the other way through the tool
+    for x in (72, 272, 472):
+        table.draw_line((x, 72), (x, 132))
+    for y in (72, 102, 132):
+        table.draw_line((72, y), (472, y))
+    for x, y, text in ((80, 92, "=1+1"), (280, 92, "b"), (80, 122, "12"), (280, 122, "=A1")):
+        table.insert_text((x, y), text)
+    tid, _ = run(client, "pdf-to-excel", [("a.pdf", doc.tobytes(), "application/pdf")])
+    book = openpyxl.load_workbook(io.BytesIO(client.get(f"/tasks/{tid}/download").content))
+    cells = {c.value: c.data_type for ws in book for row in ws for c in row}
+    assert cells == {"=cmd|'/c calc'!A1": "s", "plain": "s", "=1+1": "s", "b": "s", 12: "n", "=A1": "s"}

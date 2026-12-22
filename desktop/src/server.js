@@ -6,6 +6,7 @@ const http = require("node:http");
 const net = require("node:net");
 const fs = require("node:fs");
 const path = require("node:path");
+const crypto = require("node:crypto");
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -32,14 +33,38 @@ function freePort() {
   });
 }
 
+/** What a page may run and reach: this app's own files and engine, and only the inline scripts it was built with. */
+function policyFor(html) {
+  const inline = [...html.toString("utf8").matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)]
+    .map(([, code]) => `'sha256-${crypto.createHash("sha256").update(code).digest("base64")}'`);
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'wasm-unsafe-eval' ${[...new Set(inline)].join(" ")}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' blob: data:",
+    "font-src 'self' blob: data:",
+    "worker-src 'self' blob:",
+    "connect-src 'self' blob: data: http://127.0.0.1:*",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join("; ");
+}
+
 /** Serves `root` on 127.0.0.1; "/ar/merge-pdf/" maps to "ar/merge-pdf/index.html". */
 function startStaticServer(root, port) {
   const base = path.resolve(root);
   const server = http.createServer((req, res) => {
-    let rel = decodeURIComponent(new URL(req.url, "http://x").pathname);
+    let rel;
+    try {
+      rel = decodeURIComponent(new URL(req.url, "http://x").pathname);
+    } catch {  // "/%": an error here would take the whole app down
+      res.writeHead(400).end();
+      return;
+    }
     if (rel.endsWith("/")) rel += "index.html";
     let file = path.resolve(base, "." + rel);
-    if (!file.startsWith(base)) {
+    if (!file.startsWith(base + path.sep)) {
       res.writeHead(403).end();
       return;
     }
@@ -50,7 +75,8 @@ function startStaticServer(root, port) {
         fs.readFile(path.join(base, "404.html"), (e2, page) => res.writeHead(404, { "Content-Type": TYPES[".html"] }).end(e2 ? "" : page));
         return;
       }
-      res.writeHead(200, { "Content-Type": TYPES[path.extname(file)] || "application/octet-stream" });
+      const type = TYPES[path.extname(file)] || "application/octet-stream";
+      res.writeHead(200, type === TYPES[".html"] ? { "Content-Type": type, "Content-Security-Policy": policyFor(data) } : { "Content-Type": type });
       res.end(data);
     });
   });
