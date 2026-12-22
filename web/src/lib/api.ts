@@ -65,7 +65,10 @@ function upload(taskId: string, files: File[], signal: AbortSignal, onPercent: (
   });
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number, signal: AbortSignal) => new Promise((r) => {
+  setTimeout(r, ms);
+  signal.addEventListener("abort", r, { once: true });
+});
 
 export async function runServerTool(
   slug: ToolSlug,
@@ -99,7 +102,7 @@ export async function runServerTool(
     if (state.status === "done") break;
     if (state.status === "failed") throw new ToolError(state.error ?? "unknown");
     onProgress({ phase: state.status === "processing" ? "processing" : "queued" });
-    await sleep(delay);
+    await sleep(delay, signal);
   }
 
   let res: Response;
