@@ -8,3 +8,4 @@ pymupdf==1.28.2   # PDF text/geometry for PDF→Word and page rendering for OCR
 python-docx==1.2.0
 openpyxl==3.1.5     # PDF→Excel
 python-pptx==1.0.2  # PDF→PowerPoint
+comtypes==1.5.0; sys_platform == "win32"  # Word/Excel/PowerPoint→PDF with the installed Microsoft Office

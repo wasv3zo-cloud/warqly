@@ -45,7 +45,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 /** Upload with XMLHttpRequest: fetch() cannot report upload progress. */
-function upload(taskId: string, files: File[], onPercent: (p: number) => void): Promise<void> {
+function upload(taskId: string, files: File[], signal: AbortSignal, onPercent: (p: number) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const form = new FormData();
     files.forEach((f) => form.append("files", f, f.name));
@@ -59,6 +59,8 @@ function upload(taskId: string, files: File[], onPercent: (p: number) => void): 
       reject(new ToolError(code));
     };
     xhr.onerror = () => reject(new ToolError("serverDown"));
+    xhr.onabort = () => reject(new ToolError("cancelled"));
+    signal.addEventListener("abort", () => xhr.abort());
     xhr.send(form);
   });
 }
@@ -69,6 +71,7 @@ export async function runServerTool(
   slug: ToolSlug,
   files: File[],
   options: unknown,
+  signal: AbortSignal,
   onProgress: (p: Progress) => void,
 ): Promise<ServerResult> {
   const task = await call<TaskState>("/tasks", {
@@ -77,8 +80,10 @@ export async function runServerTool(
     body: JSON.stringify({ tool: slug }),
   });
 
+  // The engine drops a deleted task's result.
+  signal.addEventListener("abort", () => void deleteServerTask(task.id).catch(() => {}));
   onProgress({ phase: "uploading", percent: 0 });
-  await upload(task.id, files, (percent) => onProgress({ phase: "uploading", percent }));
+  await upload(task.id, files, signal, (percent) => onProgress({ phase: "uploading", percent }));
 
   await call(`/tasks/${task.id}/process`, {
     method: "POST",
@@ -89,6 +94,7 @@ export async function runServerTool(
   // Poll quickly at first, then back off: most tasks finish within seconds.
   let state: TaskState;
   for (let delay = 300; ; delay = Math.min(delay * 1.5, 2000)) {
+    if (signal.aborted) throw new ToolError("cancelled");
     state = await call<TaskState>(`/tasks/${task.id}`);
     if (state.status === "done") break;
     if (state.status === "failed") throw new ToolError(state.error ?? "unknown");

@@ -2,7 +2,7 @@
 
 <p align="center">
   <img alt="Windows 10 / 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0F6B55">
-  <img alt="الإصدار 1.6.2" src="https://img.shields.io/badge/version-1.6.2-0F6B55">
+  <img alt="الإصدار 1.6.3" src="https://img.shields.io/badge/version-1.6.3-0F6B55">
   <img alt="27 أداة" src="https://img.shields.io/badge/tools-27-F2C14E">
   <a href="LICENSE"><img alt="AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-5B6B65"></a>
 </p>
@@ -33,7 +33,7 @@
 | ترقيم وعلامة مائية | PDF ⇄ صور | توقيع |
 | تعديل وتعبئة النماذج | HTML إلى PDF، وPDF/A | تنقيح ومقارنة وإصلاح |
 
-> تحويل ملفات Office إلى PDF يحتاج [LibreOffice](https://www.libreoffice.org) المجاني على الجهاز.
+> تحويل ملفات Office إلى PDF يستخدم Microsoft Office المثبّت على الجهاز، أو [LibreOffice](https://www.libreoffice.org) المجاني.
 
 <img src="docs/home.png" alt="الشاشة الرئيسة" width="100%">
 

@@ -82,9 +82,10 @@ def test_redaction_removes_the_words(name, phrase, tmp_path):
         assert _fold(phrase) not in _fold(" ".join(line.text for page in doc for line in lines_on(page)))
 
 
-def test_redaction_refuses_when_a_word_is_missing(tmp_path):
+@pytest.mark.parametrize("words", ["الالتزام\nكلمة ليست هنا", "زرافة"])
+def test_redaction_refuses_when_a_word_is_missing(words, tmp_path):
     with pytest.raises(ToolUserError, match="someNotFound"):
-        redact([FIXTURES / "chrome.pdf"], tmp_path, RedactOptions(words="الالتزام\nكلمة ليست هنا"))
+        redact([FIXTURES / "chrome.pdf"], tmp_path, RedactOptions(words=words))
 
 
 @pytest.mark.parametrize("name", ["chrome_dots", "chrome_reem", "libreoffice_dots"])
@@ -126,3 +127,14 @@ def test_merged_cells_keep_their_words(tmp_path):
     [out] = pdf_to_word([tmp_path / "merged.pdf"], tmp_path, PdfToWordOptions())
     rows = [[c.text for c in r.cells] for r in docx.Document(out).tables[0].rows]
     assert rows == [["Tool", "Use"], ["Asana", "Tasks"], ["A note that runs across the whole width of the table"] * 2]
+
+
+def test_double_spaced_paragraphs_and_quoted_latin(tmp_path):
+    """Lines set far apart are one paragraph; a quoted Latin phrase and the words after it stay in one left-to-right run."""
+    [out] = pdf_to_word([FIXTURES / "double_spaced.pdf"], tmp_path, PdfToWordOptions())
+    doc = docx.Document(out)
+    texts = [p.text for p in doc.paragraphs]
+    assert "This guide helps students search databases and borrow electronic books. Office hours are 9:00 to 17:00, Sunday to Thursday." in texts
+    assert any(t.startswith("أُعدّ هذا الدليل") and t.endswith("خارج الجامعة.") for t in texts)
+    assert any('"information science" AND archives.' == r.text for p in doc.paragraphs for r in p.runs)
+    assert 'w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"' in doc.settings.element.xml

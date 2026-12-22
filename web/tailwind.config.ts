@@ -21,6 +21,8 @@ export default {
       fontSize: {
         hero: ["clamp(2.6rem, 5vw, 4.1rem)", { lineHeight: "1.15", letterSpacing: "-0.01em" }],
       },
+      keyframes: { slide: { from: { transform: "translateX(-100%)" }, to: { transform: "translateX(250%)" } } },
+      animation: { slide: "slide 1.4s ease-in-out infinite" },
       boxShadow: {
         sheet: "0 1px 0 rgba(22,35,31,.06), 0 6px 16px -8px rgba(22,35,31,.18)",
         lift: "0 2px 0 rgba(22,35,31,.05), 0 18px 32px -16px rgba(22,35,31,.28)",

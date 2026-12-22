@@ -310,7 +310,8 @@ def _line(glyphs: list[Glyph], arabic_page: bool) -> Line | None:
     latin = sum(c.isalpha() and not is_arabic(c) for c in letters)
     # Any real Arabic makes the line right-to-left unless Latin clearly dominates: a citation like
     # "النهائي (Shepherd & Yeo, 2003)" has more Latin letters but is still an Arabic sentence.
-    rtl = arabic * 3 >= latin if arabic else arabic_page and not latin
+    # A full stop at the left end shows the same of a line with Latin words only: ".archives" is "archives.".
+    rtl = arabic * 3 >= latin if arabic else arabic_page and (not latin or ink[0].text in tuple(".,،؛:"))
 
     spaces = [g.middle for g in glyphs if g.text == " "]
     tokens: list[Token] = []

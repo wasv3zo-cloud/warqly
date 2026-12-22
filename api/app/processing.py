@@ -13,6 +13,8 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from sqlalchemy import select
+
 from .config import settings
 from .db import SessionLocal, Task, TaskStatus, utcnow
 from .storage import get_storage
@@ -29,6 +31,12 @@ def _bundle(outputs: list[Path], workdir: Path, tool: str) -> Path:
         for path in outputs:
             zf.write(path, arcname=path.name)
     return archive
+
+
+def _cancelled(db, task_id: str) -> bool:
+    """The user deleted the task while it ran. shortcut: the tool still finishes its work first; kill it if that ever hurts."""
+    with db.no_autoflush:
+        return db.scalar(select(Task.id).where(Task.id == task_id)) is None
 
 
 def process_task(task_id: str) -> None:
@@ -56,6 +64,8 @@ def process_task(task_id: str) -> None:
                 opts = tool.options.model_validate(task.options)
                 result = _bundle(tool.run(inputs, workdir, opts), workdir, tool.slug)
 
+                if _cancelled(db, task_id):
+                    return
                 storage.upload_from(f"{task.id}/out{result.suffix}", result)
                 task.output_name = result.name
                 task.output_size = result.stat().st_size
@@ -65,6 +75,8 @@ def process_task(task_id: str) -> None:
         except Exception:
             log.exception("task %s failed", task_id)
             task.status, task.error = TaskStatus.failed, "unknown"
+        if _cancelled(db, task_id):
+            return
         task.finished_at = utcnow()
         db.commit()
 

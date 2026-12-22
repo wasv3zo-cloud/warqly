@@ -44,7 +44,8 @@ BULLET = re.compile(r"^\s*(?:[•●▪◦‣]\s*|[-–]\s+)")  # a dash needs a
 # Fonts most Windows/Office installs have; anything else falls back to FONT.
 FONTS = ("Arial", "Times New Roman", "Calibri", "Cambria", "Tahoma", "Segoe UI", "Verdana", "Georgia", "Courier New",
          "Simplified Arabic", "Traditional Arabic", "Sakkal Majalla", "Arabic Typesetting", "Aldhabi", "Andalus")
-LATIN = re.compile(r"([(\[]?[A-Za-z][A-Za-z0-9 .,&'’\-–/:]*[A-Za-z0-9.][)\]]?|[(\[]?[A-Za-z][)\]]?)")
+_WORDS = r"""[(\[]?[A-Za-z][A-Za-z0-9 .,&'’\-–/:]*[A-Za-z0-9.][)\]]?|[(\[]?[A-Za-z][)\]]?|["“][A-Za-z0-9][A-Za-z0-9 .,&'’\-–/:]*["”]"""
+LATIN = re.compile(rf"((?:{_WORDS})(?: (?:{_WORDS}))*)")
 DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
 Runs = list[tuple[str, Style]]
 LEADER = re.compile(r"\s*(?:\.{5,}|…{2,}|(?:\. ){5,})\s*")  # the dots of a table of contents
@@ -316,6 +317,9 @@ def _group_paragraphs(lines: list[Line], width: float | None = None, *, page_wid
     """
     width = width or max((ln.bbox[2] - ln.bbox[0] for ln in lines), default=0)
     edges = (min(ln.bbox[0] for ln in lines), max(ln.bbox[2] for ln in lines)) if lines and page_wide else None
+    # Double-spaced text: the closest lines on the page are far apart, and still one paragraph.
+    gaps = [b.bbox[1] - a.bbox[3] for a, b in zip(lines, lines[1:]) if b.bbox[1] > a.bbox[3]] if page_wide else []
+    spaced = min(gaps, default=0) + 1
     paragraphs: list[list[Line]] = []
     for line in lines:
         if paragraphs:
@@ -333,7 +337,7 @@ def _group_paragraphs(lines: list[Line], width: float | None = None, *, page_wid
                 abs(line.size - prev.size) < 1.1
                 and not (_all_bold(prev) != _all_bold(line) and prev.styled()[-1][1].bold != line.styled()[0][1].bold)  # a title
                 and not _code_line(line) and not _code_line(prev)
-                and -0.5 * prev.size < gap < prev.size * 0.9
+                and -0.5 * prev.size < gap < max(0.9 * prev.size, min(spaced, 2 * prev.size))
                 and min(line.bbox[2], prev.bbox[2]) > max(line.bbox[0], prev.bbox[0])  # same column
                 and "\t" not in line.text and "\t" not in prev.text
                 and room < word + 1.5 * line.size
@@ -1034,6 +1038,11 @@ def run(inputs: list[Path], workdir: Path, opts: PdfToWordOptions) -> list[Path]
                 _PageWriter(doc, page, body_size, skip=running.get(page.number, [])).write()
         if doc.element.body[-2].tag == qn("w:tbl"):  # Word wants a paragraph after the last table
             _add_run(doc.add_paragraph(), "", Style(size=1), rtl=False)
+
+    # Word 2013's layout rules, or Word opens the file in "Compatibility Mode".
+    for mode in doc.settings.element.iterfind(".//" + qn("w:compatSetting")):
+        if mode.get(qn("w:name")) == "compatibilityMode":
+            mode.set(qn("w:val"), "15")
 
     dest = workdir / f"{src.stem}.docx"
     doc.save(dest)

@@ -74,16 +74,18 @@ def redact(inputs: list[Path], workdir: Path, opts: RedactOptions) -> list[Path]
     patterns += [re.compile(PATTERNS[k]) for k in PATTERNS if getattr(opts, k)]
     found = [0] * len(patterns)
     with _open(src) as doc:
+        if not any(page.get_text().strip() for page in doc):
+            raise ToolUserError("noText")
         for page in doc:
             for i, rects in enumerate(_find(page, patterns)):
                 found[i] += len(rects)
                 for rect in rects:
                     page.add_redact_annot(rect, fill=(0, 0, 0))
             page.apply_redactions()  # removes the text underneath, not just covers it
-        if not any(found):
-            raise ToolUserError("noText")
         if not all(found[:len(phrases)]):  # never let someone think a word is hidden when it isn't
             raise ToolUserError("someNotFound")
+        if not any(found):
+            raise ToolUserError("nothingFound")
         dest = workdir / f"{src.stem}_redacted.pdf"
         doc.save(dest, garbage=4, deflate=True)
     return [dest]
@@ -232,7 +234,8 @@ def html_to_pdf(inputs: list[Path], workdir: Path, _opts: HtmlOptions) -> list[P
     story = pymupdf.Story(html, user_css=css, archive=archive)
     if rtl:
         _rtl_lists(story)
-    writer = pymupdf.DocumentWriter(str(dest))
+    draft = workdir / "draft.pdf"  # Windows keeps this file locked while `writer` lives, so save elsewhere
+    writer = pymupdf.DocumentWriter(str(draft))
     box = pymupdf.paper_rect("a4") + (40, 40, -40, -40)
     more = True
     while more:
@@ -241,10 +244,9 @@ def html_to_pdf(inputs: list[Path], workdir: Path, _opts: HtmlOptions) -> list[P
         story.draw(dev)
         writer.end_page()
     writer.close()
-    with pymupdf.open(dest) as doc:  # embed only the letters used, not the whole system font
+    with pymupdf.open(draft) as doc:  # embed only the letters used, not the whole system font
         doc.subset_fonts()
-        doc.ez_save(dest.with_suffix(".tmp"))
-    dest.with_suffix(".tmp").replace(dest)
+        doc.ez_save(dest)
     return [dest]
 
 

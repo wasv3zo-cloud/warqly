@@ -1,5 +1,7 @@
 """API tests: run every server tool through the real HTTP flow."""
+import dataclasses
 import io
+import threading
 import time
 from datetime import timedelta
 
@@ -206,3 +208,31 @@ def test_compare_two_pdfs(client):
 def test_merge_on_engine(client):
     _, state = run(client, "merge-pdf", [("a.pdf", make_pdf(1), "application/pdf"), ("b.pdf", make_pdf(2), "application/pdf")])
     assert state["output_name"] == "merged.pdf"
+
+
+def test_cancelled_task_leaves_nothing(client, monkeypatch):
+    """Deleting a task while its tool runs drops the result instead of storing it."""
+    from app.storage import get_storage
+    tool = TOOLS["repair-pdf"] if "repair-pdf" in TOOLS else TOOLS["pdf-to-word"]
+    started, saved = threading.Event(), []
+
+    def slow(_inputs, workdir, _opts):
+        started.set()
+        time.sleep(0.5)
+        (workdir / "x.pdf").write_bytes(b"%PDF-")
+        return [workdir / "x.pdf"]
+
+    monkeypatch.setitem(TOOLS, tool.slug, dataclasses.replace(tool, run=slow))
+    monkeypatch.setattr(type(get_storage()), "upload_from", lambda _s, key, _p: saved.append(key))
+    task = client.post("/tasks", json={"tool": tool.slug}).json()
+    client.post(f"/tasks/{task['id']}/files", files=[("files", ("a.pdf", make_pdf(), "application/pdf"))])
+    client.post(f"/tasks/{task['id']}/process", json={})
+    assert started.wait(5)
+    assert client.delete(f"/tasks/{task['id']}").status_code == 204
+    time.sleep(1)
+    assert saved == []
+
+
+def test_locked_office_file_says_so(client):
+    _, state = run(client, "office-to-pdf", [("a.docx", b"\xd0\xcf\x11\xe0" + b"x" * 600, "application/msword")], expect="failed")
+    assert state["error"] == "encrypted"

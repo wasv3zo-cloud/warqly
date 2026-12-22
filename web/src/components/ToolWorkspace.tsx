@@ -44,6 +44,13 @@ type Stage =
 const isPdf = (f: File) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf");
 const isImage = (f: File) => /^image\/(jpeg|png)$/.test(f.type) || /\.(jpe?g|png)$/i.test(f.name);
 
+function pageCount(n: number, locale: Locale): string {
+  if (locale === "en") return n === 1 ? "1 page" : `${n} pages`;
+  if (n === 1) return "صفحة واحدة";
+  if (n === 2) return "صفحتان";
+  return `${n} ${n % 100 >= 3 && n % 100 <= 10 ? "صفحات" : "صفحة"}`;
+}
+
 export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale; t: Dict }) {
   const [items, setItems] = useState<Item[]>([]);
   // Interactive tools (organize, sign, edit, forms) build their processor options directly.
@@ -54,6 +61,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
   const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const text = tool.text[locale];
 
   const [deleted, setDeleted] = useState(false);
@@ -122,7 +130,8 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
       const inputSize = items.reduce((sum, it) => sum + it.file.size, 0);
       let output: Result;
       if (tool.runsOn === "server") {
-        output = await runServerTool(tool.slug, items.map((it) => it.file), opts,
+        abortRef.current = new AbortController();
+        output = await runServerTool(tool.slug, items.map((it) => it.file), opts, abortRef.current.signal,
           (progress) => setStage({ kind: "processing", progress }));
       } else {
         const inputs = items.map((it) => ({ name: it.file.name, type: it.file.type, bytes: it.bytes }));
@@ -130,6 +139,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
       }
       setStage({ kind: "done", output });
     } catch (err) {
+      if (abortRef.current?.signal.aborted) return setStage({ kind: "edit" });
       setStage({ kind: "error", code: err instanceof ToolError ? err.code : "unknown" });
     }
   };
@@ -146,6 +156,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
     wrongPassword: t.wrongPassword, tooLarge: t.tooLarge, tooManyFiles: t.tooManyFiles, timeout: t.timeout,
     convertFailed: t.convertFailed, toolUnavailable: t.toolUnavailable, serverDown: t.serverDown,
     tooManyPages: t.tooManyPages, ocrLanguageMissing: t.ocrLanguageMissing, noText: t.noText, someNotFound: t.someNotFound,
+    nothingFound: t.nothingFound,
   };
   const errorMessage = (code: string) =>
     code === "toolUnavailable" && tool.slug === "office-to-pdf" && isDesktop()
@@ -285,7 +296,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
               <div className="mt-1 flex items-center justify-between gap-2 text-xs text-muted">
                 <span>
                   <bdi dir="ltr">{formatSize(it.file.size)}</bdi>
-                  {it.pages != null && <> — {it.pages} {t.pages}</>}
+                  {it.pages != null && <> — {pageCount(it.pages, locale)}</>}
                 </span>
                 <span className="flex items-center">
                   {tool.multiple && items.length > 1 && (
@@ -340,10 +351,15 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
         <button data-run disabled={!ready} onClick={run} className="btn-primary mt-6 w-full py-3.5 text-lg">
           {busy ? progressLabel(stage.progress) : text.action}
         </button>
-        {uploadPercent !== null && (
-          <div className="mt-3 h-1 overflow-hidden rounded bg-rule" aria-hidden>
-            <div className="h-full bg-accent transition-[width]" style={{ width: `${uploadPercent}%` }} />
-          </div>
+        {busy && tool.runsOn === "server" && (
+          <>
+            <div className="mt-3 h-1 overflow-hidden rounded bg-rule" aria-hidden>
+              {uploadPercent !== null
+                ? <div className="h-full bg-accent transition-[width]" style={{ width: `${uploadPercent}%` }} />
+                : <div className="h-full w-2/5 animate-slide rounded bg-accent" />}
+            </div>
+            <button data-cancel onClick={() => abortRef.current?.abort()} className="btn-quiet mt-4 w-full">{t.cancel}</button>
+          </>
         )}
       </aside>
     </section>

@@ -400,7 +400,7 @@ async function handleQuick(tool, files) {
   } catch (err) {
     radial.busy = false;
     radialState("error", /toolUnavailable/.test(err.message) && quick.slug === "office-to-pdf"
-      ? "يحتاج LibreOffice المجاني: ثبّته من libreoffice.org ثم أعد تشغيل ورقلي"
+      ? "يحتاج Microsoft Office أو LibreOffice المجاني (libreoffice.org)"
       : "تعذّرت المعالجة. افتح الأداة لمعرفة السبب.");
   }
 }
@@ -439,8 +439,19 @@ ipcMain.on("warqly:config", (event) => {
 
 app.whenReady().then(async () => {
   // Downloads show the normal "Save as" dialog; automated tests can set a fixed folder.
+  let saveDir = app.getPath("downloads");
   session.defaultSession.on("will-download", (_event, item) => {
-    if (process.env.WARQLY_DOWNLOAD_DIR) item.setSavePath(path.join(process.env.WARQLY_DOWNLOAD_DIR, item.getFilename()));
+    const name = item.getFilename(), ext = extOf(name).slice(1);
+    if (process.env.WARQLY_DOWNLOAD_DIR) item.setSavePath(path.join(process.env.WARQLY_DOWNLOAD_DIR, name));
+    else item.setSaveDialogOptions({  // or the title is the file's internal blob: address
+      title: "حفظ الملف", defaultPath: path.join(saveDir, name), filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
+    });
+    item.once("done", (_e, state) => {
+      if (state !== "completed") return;
+      saveDir = path.dirname(item.getSavePath());
+      // Made on this computer, not downloaded: without this Word opens it in Protected View.
+      if (WIN) fs.rm(`${item.getSavePath()}:Zone.Identifier`, { force: true }, () => {});
+    });
   });
 
   const quiet = process.argv.includes("--hidden");  // started with Windows: straight to the tray
