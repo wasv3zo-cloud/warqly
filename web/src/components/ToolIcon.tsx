@@ -27,6 +27,9 @@ const marks: Record<ToolSlug, string> = {
   "compare-pdf": "M12 9v9 M9.5 11h-1 M15.5 11h1 M9.5 14h-1 M15.5 14h1",
   "pdf-to-pptx": "M9 10.5h6v4.5H9z M12 15v2",
   "pdf-to-pdfa": "M9.5 16.5l2.5-6 2.5 6 M10.4 14.5h3.2",
+  workflow: "M9 10.5h2.5v2H9z M12.5 15H15v2h-2.5z M10.2 12.5V16h2.3",
+  "create-form": "M9 10h6v2.2H9z M12 14v4 M10 16h4",
+  "pdf-to-markdown": "M9 16v-5l2 2.5 2-2.5v5 M15.2 11v5 M14.2 15l1 1 1-1",
   "html-to-pdf": "M10 11l-2 2 2 2 M14 11l2 2-2 2",
   "ocr-pdf": "M9 10.5h6 M9 13h6 M9 15.5h3.5 M3.5 7V4.5H6 M20.5 7V4.5H18",
 };

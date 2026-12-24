@@ -31,6 +31,7 @@ export interface UiOptions {
   ocrLang: "ara" | "eng" | "ara+eng";
   ocrMode: "auto" | "off";
   dpi: 96 | 150 | 300;
+  imageFormat: "jpg" | "png";
   crop: { top: number; bottom: number; left: number; right: number };
   redactWords: string;
   redactEmails: boolean;
@@ -59,6 +60,7 @@ export const defaultOptions = (locale: Locale): UiOptions => ({
   ocrLang: "ara+eng",
   ocrMode: "auto",
   dpi: 150,
+  imageFormat: "jpg",
   crop: { top: 10, bottom: 10, left: 10, right: 10 },
   redactWords: "",
   redactEmails: false,
@@ -79,8 +81,9 @@ export async function toProcessorOptions(slug: ToolSlug, o: UiOptions): Promise<
     case "protect-pdf":
     case "unlock-pdf": return { password: o.password };
     case "ocr-pdf": return { lang: o.ocrLang };
+    case "pdf-to-markdown":
     case "pdf-to-word": return { ocr: o.ocrMode, lang: o.ocrLang };
-    case "pdf-to-jpg": return { dpi: o.dpi };
+    case "pdf-to-jpg": return { dpi: o.dpi, format: o.imageFormat };
     case "crop-pdf": return o.crop;
     case "redact-pdf": return { words: o.redactWords, emails: o.redactEmails, phones: o.redactPhones, ids: o.redactIds };
     default: return {};
@@ -117,6 +120,7 @@ const labels = {
     docLang: "لغة المستند", ar: "العربية", en: "الإنجليزية", both: "العربية والإنجليزية",
     scanned: "الصفحات الممسوحة ضوئياً", ocrAuto: "تعرّف على نصها", ocrOff: "أبقِها صوراً",
     ocrHelp: "تُترك الصفحات التي فيها نص حقيقي كما هي، ويُستخرج النص من الصفحات المصوّرة فقط.",
+    imageFormat: "نوع الصورة", imageHelp: "JPG أصغر حجماً ويناسب الصور. PNG أوضح للنصوص والرسوم، وحجمه أكبر غالباً.",
     dpi: "دقة الصور", dpiLow: "للشاشة", dpiMid: "عادية", dpiHigh: "للطباعة",
     extractHelp: "أرقام الصفحات المراد نسخها، مثال: 1, 3-5",
     cropHelp: "بالمليمتر، وتُطبَّق على كل الصفحات.", top: "أعلى", bottom: "أسفل",
@@ -139,6 +143,7 @@ const labels = {
     docLang: "Document language", ar: "Arabic", en: "English", both: "Arabic + English",
     scanned: "Scanned pages", ocrAuto: "Recognize text", ocrOff: "Keep as images",
     ocrHelp: "Pages with real text are kept as they are; only image pages are recognized.",
+    imageFormat: "Image type", imageHelp: "JPG is smaller and suits photos. PNG is sharper for text and drawings, and usually larger.",
     dpi: "Image resolution", dpiLow: "Screen", dpiMid: "Standard", dpiHigh: "Print",
     extractHelp: "Pages to copy, e.g. 1, 3-5",
     cropHelp: "In millimetres, applied to every page.", top: "Top", bottom: "Bottom",
@@ -215,10 +220,16 @@ export function ToolOptions({ slug, value, onChange, locale, t }: {
       );
     case "pdf-to-jpg":
       return (
-        <Field label={L.dpi}>
-          <Segmented value={value.dpi} onChange={(v) => set("dpi", v)}
-            items={[{ value: 96, label: `${L.dpiLow} · 96` }, { value: 150, label: `${L.dpiMid} · 150` }, { value: 300, label: `${L.dpiHigh} · 300` }]} />
-        </Field>
+        <div className="space-y-4">
+          <Field label={L.imageFormat} help={L.imageHelp}>
+            <Segmented value={value.imageFormat} onChange={(v) => set("imageFormat", v)}
+              items={[{ value: "jpg", label: "JPG" }, { value: "png", label: "PNG" }]} />
+          </Field>
+          <Field label={L.dpi}>
+            <Segmented value={value.dpi} onChange={(v) => set("dpi", v)}
+              items={[{ value: 96, label: `${L.dpiLow} · 96` }, { value: 150, label: `${L.dpiMid} · 150` }, { value: 300, label: `${L.dpiHigh} · 300` }]} />
+          </Field>
+        </div>
       );
     case "rotate-pdf":
       return (
@@ -357,6 +368,7 @@ export function ToolOptions({ slug, value, onChange, locale, t }: {
             items={[{ value: "ara", label: L.ar }, { value: "ara+eng", label: L.both }, { value: "eng", label: L.en }]} />
         </Field>
       );
+    case "pdf-to-markdown":
     case "pdf-to-word":
       return (
         <div className="space-y-4">

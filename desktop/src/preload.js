@@ -8,5 +8,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("warqly", {
   ...ipcRenderer.sendSync("warqly:config"),
   // Files dropped on the tray menu's "Sign" sector, handed to the tool page once.
+  loadWorkflows: () => ipcRenderer.invoke("warqly:load-workflows"),
+  saveWorkflows: (json) => ipcRenderer.invoke("warqly:save-workflows", json),
   takeFiles: () => ipcRenderer.invoke("warqly:take-files"),
 });

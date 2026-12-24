@@ -11,13 +11,15 @@ import type { Dict, Locale } from "@/lib/i18n";
 import { deleteServerTask, runServerTool, type Progress } from "@/lib/api";
 import { isDesktop } from "@/lib/runtime";
 import { countPagesInWorker, runInWorker, ToolError } from "@/lib/pdf/client";
-import type { FormOptions } from "@/lib/pdf/processors";
+import { formReady, type CreateFormOptions, type FormOptions } from "@/lib/pdf/processors";
 import { downloadBytes, drawFieldTexts, formatSize, pdfThumbnail, setHandoff, takeHandoff } from "@/lib/pdf/browser";
 import { extensionsOf, getTool, type Tool } from "@/lib/tools";
 import { FormFields } from "./FormFields";
 import { PageOrganizer } from "./PageOrganizer";
+import { runWorkflow, workflowReady, type Step } from "@/lib/workflow";
 import { PageStamper } from "./PageStamper";
 import { ToolIcon } from "./ToolIcon";
+import { WorkflowSteps } from "./WorkflowSteps";
 import { defaultOptions, optionsReady, toProcessorOptions, ToolOptions, type UiOptions } from "./ToolOptions";
 
 interface Item {
@@ -37,9 +39,9 @@ interface Result {
 
 type Stage =
   | { kind: "edit" }
-  | { kind: "processing"; progress?: Progress }
+  | { kind: "processing"; progress?: Progress; step?: string }
   | { kind: "done"; output: Result }
-  | { kind: "error"; code: string };
+  | { kind: "error"; code: string; step?: string };
 
 const isPdf = (f: File) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf");
 const isImage = (f: File) => /^image\/(jpeg|png)$/.test(f.type) || /\.(jpe?g|png)$/i.test(f.name);
@@ -55,7 +57,8 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
   const [items, setItems] = useState<Item[]>([]);
   // Interactive tools (organize, sign, edit, forms) build their processor options directly.
   const [editorOpts, setEditorOpts] = useState<unknown>(null);
-  const editor = ["organize-pdf", "sign-pdf", "edit-pdf", "fill-form"].includes(tool.slug);
+  const editor = ["organize-pdf", "sign-pdf", "edit-pdf", "fill-form", "create-form"].includes(tool.slug);
+  const [steps, setSteps] = useState<Step[]>([]); // workflow only
   const [options, setOptions] = useState<UiOptions>(() => defaultOptions(locale));
   const [stage, setStage] = useState<Stage>({ kind: "edit" });
   const [dragging, setDragging] = useState(false);
@@ -121,6 +124,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
   const run = async () => {
     setStage({ kind: "processing" });
     setDeleted(false);
+    let step: string | undefined; // the workflow step being run, named in progress and errors
     try {
       let opts = editor ? editorOpts : await toProcessorOptions(tool.slug, options);
       if (tool.slug === "fill-form") {
@@ -129,7 +133,13 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
       }
       const inputSize = items.reduce((sum, it) => sum + it.file.size, 0);
       let output: Result;
-      if (tool.runsOn === "server") {
+      if (tool.slug === "workflow") {
+        abortRef.current = new AbortController();
+        output = { inputSize, ...(await runWorkflow(items.map((it) => it.file), steps, abortRef.current.signal, (i) => {
+          step = i < 0 ? undefined : `${i + 1}/${steps.length} — ${getTool(steps[i].slug)!.text[locale].name}`;
+          setStage({ kind: "processing", step });
+        })) };
+      } else if (tool.runsOn === "server") {
         abortRef.current = new AbortController();
         output = await runServerTool(tool.slug, items.map((it) => it.file), opts, abortRef.current.signal,
           (progress) => setStage({ kind: "processing", progress }));
@@ -140,7 +150,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
       setStage({ kind: "done", output });
     } catch (err) {
       if (abortRef.current?.signal.aborted) return setStage({ kind: "edit" });
-      setStage({ kind: "error", code: err instanceof ToolError ? err.code : "unknown" });
+      setStage({ kind: "error", code: err instanceof ToolError ? err.code : "unknown", step });
     }
   };
 
@@ -159,7 +169,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
     nothingFound: t.nothingFound,
   };
   const errorMessage = (code: string) =>
-    code === "toolUnavailable" && tool.slug === "office-to-pdf" && isDesktop()
+    code === "toolUnavailable" && ["office-to-pdf", "workflow"].includes(tool.slug) && isDesktop()
       ? t.needsLibreOffice
       : errorMessages[code] ?? t.errorTitle;
 
@@ -261,8 +271,9 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
   const enough = items.length >= tool.minFiles;
   const editorReady = !editor || (editorOpts !== null
     && !("stamps" in (editorOpts as object) && (editorOpts as { stamps: unknown[] }).stamps.length === 0)
+    && !("fields" in (editorOpts as object) && !formReady((editorOpts as CreateFormOptions).fields))
     && !("pages" in (editorOpts as object) && (editorOpts as { pages: unknown[] }).pages.length === 0));
-  const ready = enough && optionsReady(tool.slug, options) && editorReady && !busy;
+  const ready = enough && (tool.slug === "workflow" ? workflowReady(steps) : optionsReady(tool.slug, options)) && editorReady && !busy;
   const uploadPercent = stage.kind === "processing" && stage.progress?.phase === "uploading" ? stage.progress.percent : null;
   const iconBtn = "grid h-7 w-7 place-items-center rounded hover:bg-sheet";
   const arrow = (d: string) => (
@@ -278,7 +289,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
         {editor ? (
           tool.slug === "organize-pdf" ? <PageOrganizer bytes={items[0].bytes} onChange={setEditorOpts} t={t} />
           : tool.slug === "fill-form" ? <FormFields bytes={items[0].bytes} onChange={setEditorOpts} t={t} />
-          : <PageStamper bytes={items[0].bytes} mode={tool.slug === "sign-pdf" ? "sign" : "edit"} locale={locale} onChange={setEditorOpts} t={t} />
+          : <PageStamper bytes={items[0].bytes} mode={tool.slug === "sign-pdf" ? "sign" : tool.slug === "create-form" ? "form" : "edit"} locale={locale} onChange={setEditorOpts} t={t} />
         ) : (
         <ul className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4">
           {items.map((it, i) => (
@@ -340,16 +351,18 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
           <>
             <h2 className="border-b border-rule pb-3 font-display text-xl">{t.options}</h2>
             <div className="pt-5">
-              <ToolOptions slug={tool.slug} value={options} onChange={setOptions} locale={locale} t={t} />
+              {tool.slug === "workflow"
+                ? <WorkflowSteps steps={steps} onChange={setSteps} locale={locale} t={t} />
+                : <ToolOptions slug={tool.slug} value={options} onChange={setOptions} locale={locale} t={t} />}
             </div>
           </>
         )}
         {!enough && <p className="mt-5 text-sm text-ink-soft">{t.needMore}</p>}
         {stage.kind === "error" && (
-          <p role="alert" className="mt-5 border-s-[3px] border-danger bg-danger/5 px-3 py-2 text-sm text-danger">{errorMessage(stage.code)}</p>
+          <p role="alert" className="mt-5 border-s-[3px] border-danger bg-danger/5 px-3 py-2 text-sm text-danger">{stage.step && <bdi className="block font-semibold">{stage.step}</bdi>}{errorMessage(stage.code)}</p>
         )}
         <button data-run disabled={!ready} onClick={run} className="btn-primary mt-6 w-full py-3.5 text-lg">
-          {busy ? progressLabel(stage.progress) : text.action}
+          {busy ? stage.step ?? progressLabel(stage.progress) : text.action}
         </button>
         {busy && tool.runsOn === "server" && (
           <>

@@ -7,8 +7,9 @@
  * being pure makes them trivial to unit-test in Node.
  */
 import {
-  concatTransformationMatrix, degrees, drawObject, PDFCheckBox, PDFDocument, PDFDropdown, PDFName, PDFRadioGroup, PDFTextField,
-  popGraphicsState, pushGraphicsState, rgb, StandardFonts,
+  componentsToColor, concatTransformationMatrix, degrees, drawObject, drawRectangle, PDFCheckBox, PDFDocument, PDFDropdown, PDFHexString, PDFName, type PDFPage,
+  PDFRadioGroup, PDFTextField,
+  popGraphicsState, pushGraphicsState, rgb, StandardFonts, TextAlignment,
 } from "pdf-lib";
 import { parsePageSet, parseRangeGroups } from "./ranges";
 
@@ -61,7 +62,14 @@ export interface FormOptions {
   pictures?: Record<string, ArrayBuffer[]>;
 }
 
+/** A new form field; position and size are fractions of the page, like `Stamp`. */
+export interface NewField { page: number; x: number; y: number; w: number; h: number; kind: "text" | "check" | "choice"; name: string; options: string[] }
+export interface CreateFormOptions { fields: NewField[] }
+export const formReady = (fields: NewField[]) =>
+  fields.length > 0 && fields.every((f) => f.name.trim() !== "" && (f.kind !== "choice" || f.options.length > 0));
+
 export type ToolOptions = {
+  "create-form": CreateFormOptions;
   "organize-pdf": OrganizeOptions;
   "sign-pdf": StampOptions;
   "edit-pdf": StampOptions;
@@ -172,21 +180,25 @@ async function organize([file]: InputFile[], opts: OrganizeOptions): Promise<Out
   return [{ name: `${baseName(file.name)}_organized.pdf`, bytes: await out.save() }];
 }
 
+/** Where a box placed in the editor goes on the PDF page. */
+function placeOn(page: PDFPage, s: { x: number; y: number; w: number; h: number }) {
+  const { width: W, height: H } = page.getSize();
+  const r = ((page.getRotation().angle % 360) + 360) % 360;
+  // The editor shows the page as displayed (rotated); map that box back to unrotated PDF space.
+  const [dw, dh] = r % 180 ? [H, W] : [W, H];
+  const toPdf = (u: number, v: number): [number, number] =>
+    r === 90 ? [v, u] : r === 180 ? [W - u, v] : r === 270 ? [W - v, H - u] : [u, H - v];
+  const [x, y] = toPdf(s.x * dw, (s.y + s.h) * dh); // the box's displayed bottom-left corner
+  // Drawn counter-clockwise by the page rotation, so it reads upright once the viewer rotates the page.
+  return { x, y, width: s.w * dw, height: s.h * dh, rotate: degrees(r) };
+}
+
 async function stamp([file]: InputFile[], opts: StampOptions, suffix: string): Promise<OutputFile[]> {
   const doc = await load(file);
   if (opts.stamps.length === 0) throw new UserError("needMore");
   for (const s of opts.stamps) {
     const page = doc.getPage(s.page);
-    const { width: W, height: H } = page.getSize();
-    const r = ((page.getRotation().angle % 360) + 360) % 360;
-    // The editor shows the page as displayed (rotated); map that box back to unrotated PDF space.
-    const [dw, dh] = r % 180 ? [H, W] : [W, H];
-    const toPdf = (u: number, v: number): [number, number] =>
-      r === 90 ? [v, u] : r === 180 ? [W - u, v] : r === 270 ? [W - v, H - u] : [u, H - v];
-    const [x, y] = toPdf(s.x * dw, (s.y + s.h) * dh); // the image's displayed bottom-left corner
-    const img = await doc.embedPng(s.png);
-    // Drawn counter-clockwise by the page rotation, so it reads upright once the viewer rotates the page.
-    page.drawImage(img, { x, y, width: s.w * dw, height: s.h * dh, rotate: degrees(r) });
+    page.drawImage(await doc.embedPng(s.png), placeOn(page, s));
   }
   return [{ name: `${baseName(file.name)}_${suffix}.pdf`, bytes: await doc.save() }];
 }
@@ -202,6 +214,41 @@ async function crop([file]: InputFile[], opts: CropOptions): Promise<OutputFile[
     page.setCropBox(box.x + opts.left * mm, box.y + opts.bottom * mm, w, h);
   }
   return [{ name: `${baseName(file.name)}_cropped.pdf`, bytes: await doc.save() }];
+}
+
+async function createForm([file]: InputFile[], opts: CreateFormOptions): Promise<OutputFile[]> {
+  const doc = await load(file);
+  const form = doc.getForm();
+  const taken = new Set(form.getFields().map((f) => f.getName()));
+  const look = { borderWidth: 1, borderColor: rgb(0.55, 0.6, 0.58), backgroundColor: undefined };
+  for (const f of opts.fields) {
+    const label = f.name.trim();
+    const base = label.replace(/\./g, " ").trim() || "field"; // a dot in a field's name means a parent field
+    let name = base;
+    for (let n = 2; taken.has(name); n++) name = `${base} ${n}`;
+    taken.add(name);
+    const page = doc.getPage(f.page);
+    const at = { ...placeOn(page, f), ...look };
+    const rtl = /[\u0600-\u06FF]/.test(label);
+    let field: PDFTextField | PDFCheckBox | PDFDropdown;
+    if (f.kind === "check") {
+      field = form.createCheckBox(name);
+      field.addToPage(page, at);
+    } else if (f.kind === "choice") {
+      field = form.createDropdown(name);
+      field.addOptions(f.options);
+      field.addToPage(page, at);
+      field.setFontSize(Math.min(12, at.height * 0.6));
+    } else {
+      field = form.createTextField(name);
+      if (rtl) field.setAlignment(TextAlignment.Right);
+      if (at.height > 40) field.enableMultiline();
+      field.addToPage(page, at);
+      field.setFontSize(Math.min(12, at.height * 0.6));
+    }
+    field.acroField.dict.set(PDFName.of("TU"), PDFHexString.fromText(label)); // read out by screen readers
+  }
+  return [{ name: `${baseName(file.name)}_form.pdf`, bytes: await doc.save() }];
 }
 
 async function fillForm([file]: InputFile[], opts: FormOptions): Promise<OutputFile[]> {
@@ -221,7 +268,11 @@ async function fillForm([file]: InputFile[], opts: FormOptions): Promise<OutputF
     const lines = await Promise.all((opts.pictures?.[field.getName()] ?? []).map((png) => doc.embedPng(png)));
     const rtl = /[\u0600-\u06FF]/.test(String(v));
     for (const widget of field.acroField.getWidgets()) {
-      const { width, height } = widget.getRectangle();
+      const rect = widget.getRectangle();
+      const style = widget.getAppearanceCharacteristics();
+      const turn = style?.getRotation() ?? 0; // the field of a rotated page is drawn upright, then turned
+      const [width, height] = turn % 180 ? [rect.height, rect.width] : [rect.width, rect.height];
+      const [cos, sin] = [Math.round(Math.cos((turn * Math.PI) / 180)), Math.round(Math.sin((turn * Math.PI) / 180))];
       const lineHeight = Math.min(17, height); // 12pt text
       const total = lineHeight * lines.length;
       let y = lines.length > 1 || height > 40 ? height - 2 : (height + total) / 2;
@@ -230,8 +281,17 @@ async function fillForm([file]: InputFile[], opts: FormOptions): Promise<OutputF
         y -= lineHeight;
         return [pushGraphicsState(), concatTransformationMatrix(w, 0, 0, lineHeight, rtl ? width - w - 2 : 2, y), drawObject(`Line${i}`), popGraphicsState()];
       });
+      const border = componentsToColor(style?.getBorderColor());
+      const line = widget.getBorderStyle()?.getWidth() ?? 1;
+      if (border && line > 0) {
+        ops.unshift(...drawRectangle({
+          x: line / 2, y: line / 2, width: width - line, height: height - line, borderWidth: line, borderColor: border, color: undefined,
+          rotate: degrees(0), xSkew: degrees(0), ySkew: degrees(0),
+        }));
+      }
       const look = doc.context.formXObject(ops, {
         BBox: [0, 0, width, height],
+        Matrix: [cos, sin, -sin, cos, 0, 0],
         Resources: { XObject: Object.fromEntries(lines.map((img, i) => [`Line${i}`, img.ref])) },
       });
       widget.setNormalAppearance(doc.context.register(look));
@@ -351,6 +411,7 @@ const processors: { [S in ClientSlug]: Processor<S> } = {
   "edit-pdf": (f: InputFile[], o: StampOptions) => stamp(f, o, "edited"),
   "crop-pdf": crop,
   "fill-form": fillForm,
+  "create-form": createForm,
   "rotate-pdf": rotate,
   "jpg-to-pdf": imagesToPdf,
   "page-numbers": pageNumbers,

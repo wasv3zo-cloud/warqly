@@ -11,6 +11,9 @@ interface DesktopBridge {
   desktop: true;
   apiUrl: string;
   version: string;
+  /** Saved workflows, as JSON text; the page's own storage is lost because its port changes on every start. */
+  loadWorkflows?: () => Promise<string>;
+  saveWorkflows?: (json: string) => Promise<void>;
   takeFiles?: () => Promise<{ name: string; bytes: Uint8Array }[]>;
 }
 

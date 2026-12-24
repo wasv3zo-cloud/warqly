@@ -50,7 +50,8 @@ def test_health_lists_tools(client):
     tools = client.get("/health").json()["tools"]
     assert set(tools) == {"compress-pdf", "office-to-pdf", "protect-pdf", "unlock-pdf", "ocr-pdf", "pdf-to-word",
                           "pdf-to-jpg", "pdf-to-excel", "repair-pdf",
-                          "redact-pdf", "compare-pdf", "pdf-to-pptx", "pdf-to-pdfa", "html-to-pdf", "merge-pdf"}
+                          "redact-pdf", "compare-pdf", "pdf-to-pptx", "pdf-to-pdfa", "html-to-pdf", "merge-pdf",
+                          "pdf-to-markdown"}
 
 
 @pytest.mark.skipif(not TOOLS["compress-pdf"].is_available(), reason="Ghostscript not installed")
@@ -198,6 +199,40 @@ def test_pdf_to_word_ocrs_scanned_pages(client):
 def test_pdf_to_jpg_zips_pages(client):
     _, state = run(client, "pdf-to-jpg", [("two.pdf", make_pdf(2), "application/pdf")], {"dpi": 96})
     assert state["output_name"].endswith(".zip")
+
+
+def test_pdf_to_png(client):
+    tid, state = run(client, "pdf-to-jpg", [("one.pdf", make_pdf(1), "application/pdf")], {"dpi": 96, "format": "png"})
+    assert state["output_name"].endswith(".png")
+    got = client.get(f"/tasks/{tid}/download")
+    assert got.content.startswith(b"\x89PNG") and got.headers["content-type"] == "image/png"
+
+
+def test_pdf_to_markdown(client):
+    report = (FIXTURES / "report.pdf").read_bytes()
+    tid, state = run(client, "pdf-to-markdown", [("تقرير.pdf", report, "application/pdf")])
+    assert state["output_name"] == "تقرير.md"
+    text = client.get(f"/tasks/{tid}/download").content.decode()
+    assert "# نتائج القياس\n" in text
+    assert "- توحيد الإجراءات في مكتبة واحدة\n- رقمنة سجلات الصيانة خلال ثلاثة أشهر\n" in text
+    assert "| المؤشر | القيمة |\n| --- | --- |\n| سرعة الإنجاز | 12.5% |" in text
+    _, state = run(client, "pdf-to-markdown", [("blank.pdf", make_pdf(1), "application/pdf")], {"ocr": "off"}, expect="failed")
+    assert state["error"] == "noText"
+
+
+def test_markdown_escapes_plain_text():
+    from docx import Document
+
+    from app.tools.pdf_to_md import _blocks
+    doc = Document()
+    doc.add_paragraph("# ليس عنوانًا")
+    p = doc.add_paragraph("سعر ")
+    p.add_run("مهم ").bold = True
+    p.add_run("5*3 <b>")
+    table = doc.add_table(2, 2, style="Table Grid")
+    table.cell(0, 0).merge(table.cell(0, 1)).text = "أ|ب"
+    table.cell(1, 1).text = "ج"
+    assert _blocks(doc) == ["\\# ليس عنوانًا", "سعر **مهم** 5\\*3 \\<b\\>", "| أ\\|ب |  |\n| --- | --- |\n|  | ج |"]
 
 
 def test_compare_two_pdfs(client):

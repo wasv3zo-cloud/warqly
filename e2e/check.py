@@ -39,6 +39,8 @@ sheet = openpyxl.load_workbook(OUT / "pdf-to-excel.xlsx").active
 values = [c for row in sheet.iter_rows(values_only=True) for c in row]
 word = docx.Document(OUT / "pdf-to-word.docx")
 redacted = text(pdf("redact-pdf"))
+markdown = (OUT / "pdf-to-markdown.md").read_text(encoding="utf-8")
+flow = pdf("workflow")
 CHECKS = {
     "merge-pdf": pdf("merge-pdf").page_count == 2,
     "split-pdf": len(zipfile.ZipFile(OUT / "split-pdf.zip").namelist()) == 2,
@@ -67,6 +69,10 @@ CHECKS = {
     "pdf-to-pptx": len(pptx.Presentation(OUT / "pdf-to-pptx.pptx").slides) == 5,
     "pdf-to-pdfa": "pdfaid" in pdf("pdf-to-pdfa").get_xml_metadata(),
     "html-to-pdf": len(text(pdf("html-to-pdf"))) > 50,
+    "pdf-to-markdown": "| 380 |" in markdown and "## تقرير المبيعات" in markdown,
+    "create-form": [(w.field_name, w.field_type_string, w.choice_values) for w in pdf("create-form")[0].widgets()] == [
+        ("الاسم الكامل", "Text", None), ("مربع اختيار 2", "CheckBox", None), ("قائمة 3", "ComboBox", [("نعم", "نعم"), ("لا", "لا")])],
+    "workflow": flow.needs_pass and flow.authenticate("1234") and flow.page_count == 3 and "مرحبا بالعالم" in text(flow),
 }
 bad = [slug for slug, ok in CHECKS.items() if not ok]
 print(f"{len(CHECKS) - len(bad)} of {len(CHECKS)} correct", "— wrong: " + ", ".join(bad) if bad else "")

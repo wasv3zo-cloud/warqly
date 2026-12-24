@@ -46,6 +46,21 @@ const CASES = [
   ["pdf-to-pptx", f("01.pdf")],
   ["pdf-to-pdfa", f("04.pdf")],
   ["html-to-pdf", f("11.html")],
+  ["pdf-to-markdown", f("02.pdf")],
+  ["create-form", f("04.pdf"), async (p) => {
+    for (const kind of ["text", "check", "choice"]) await p.locator(`[data-add-field=${kind}]`).click();
+    await p.getByLabel("اسم الحقل").first().fill("الاسم الكامل");
+    if (await p.locator("[data-run]").isEnabled()) throw new Error("a list with no choices was accepted");
+    await p.locator("[data-field-options]").fill("نعم، لا");
+  }],
+  // A PDF, a picture and a Word file: joined, numbered, then locked.
+  ["workflow", f("04.pdf", "12.png", "office.docx"), async (p) => {
+    for (const s of ["protect-pdf", "merge-pdf", "page-numbers"]) await p.locator("[data-add-step]").selectOption(s);
+    await password(p);
+    await p.locator("[data-workflow-name]").fill("تجهيز الواجب");
+    await p.locator("[data-workflow-name]").press("Enter");
+    await p.getByRole("button", { name: "تجهيز الواجب", exact: true }).waitFor();
+  }],
 ];
 
 (async () => {
@@ -108,6 +123,15 @@ const CASES = [
       await page.screenshot({ path: path.join(out, `FAILED-${slug}.png`) });
       console.log("FAIL", slug, e.message.split("\n")[0]);
     }
+  }
+  if (!process.env.ONLY) {  // a saved workflow survives a new page, without its password
+    const kept = fs.readFileSync(path.join(out, ".profile", "workflows.json"), "utf8");
+    if (!kept.includes("تجهيز الواجب") || kept.includes("1234")) errors.push(`saved workflow: ${kept}`);
+    await page.goto(`${origin}/ar/workflow/`);
+    await page.locator('input[type="file"]').first().setInputFiles(f("04.pdf"));
+    await page.getByRole("button", { name: "تجهيز الواجب", exact: true }).click();
+    const steps = await page.locator("aside ol > li").count();
+    if (steps !== 3 || await page.locator("[data-run]").isEnabled()) errors.push(`reopened workflow: ${steps} steps, or it ran with no password`);
   }
   console.log({ failed, errors });
   await app.evaluate(({ app: a }) => { a.isQuitting = true; a.exit(0); }).catch(() => {});

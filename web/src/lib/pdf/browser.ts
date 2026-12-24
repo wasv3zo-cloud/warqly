@@ -94,7 +94,9 @@ export function downloadBytes(bytes: Uint8Array, name: string) {
   const type = name.endsWith(".zip") ? "application/zip"
     : name.endsWith(".docx") ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     : name.endsWith(".xlsx") ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    : name.endsWith(".md") ? "text/markdown;charset=utf-8"
     : name.endsWith(".jpg") ? "image/jpeg"
+    : name.endsWith(".png") ? "image/png"
     : name.endsWith(".pptx") ? "application/vnd.openxmlformats-officedocument.presentationml.presentation"
     : "application/pdf";
   const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type }));

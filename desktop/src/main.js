@@ -442,6 +442,14 @@ function takeArgs(argv) {
 }
 ipcMain.handle("warqly:take-files", () => { const f = pendingFiles; pendingFiles = []; return f; });
 
+const workflowsFile = () => path.join(app.getPath("userData"), "workflows.json");
+ipcMain.handle("warqly:load-workflows", () => fs.promises.readFile(workflowsFile(), "utf8").catch(() => "[]"));
+ipcMain.handle("warqly:save-workflows", async (_e, json) => {
+  if (typeof json !== "string" || json.length > 1e6) throw new Error("bad workflows");
+  await fs.promises.writeFile(`${workflowsFile()}.tmp`, json); // a full disk must not cost the user the old list
+  await fs.promises.rename(`${workflowsFile()}.tmp`, workflowsFile());
+});
+
 ipcMain.on("warqly:config", (event) => {
   event.returnValue = config;
 });

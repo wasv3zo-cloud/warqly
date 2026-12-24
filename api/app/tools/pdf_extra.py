@@ -27,10 +27,11 @@ def _open(src: Path) -> pymupdf.Document:
     return doc
 
 
-# ------------------------------------------------------------- PDF → JPG --
+# ------------------------------------------------------- PDF → JPG or PNG --
 
 class JpgOptions(BaseModel):
     dpi: Literal[96, 150, 300] = 150
+    format: Literal["jpg", "png"] = "jpg"
 
 
 def to_jpg(inputs: list[Path], workdir: Path, opts: JpgOptions) -> list[Path]:
@@ -38,7 +39,7 @@ def to_jpg(inputs: list[Path], workdir: Path, opts: JpgOptions) -> list[Path]:
     outputs = []
     with _open(src) as doc:
         for page in doc:
-            dest = workdir / f"{src.stem}_{page.number + 1}.jpg"
+            dest = workdir / f"{src.stem}_{page.number + 1}.{opts.format}"
             page.get_pixmap(dpi=opts.dpi).save(dest, jpg_quality=88)
             outputs.append(dest)
     return outputs  # several pages are zipped by processing._bundle

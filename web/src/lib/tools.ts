@@ -36,7 +36,10 @@ export type ToolSlug =
   | "compare-pdf"
   | "pdf-to-pptx"
   | "pdf-to-pdfa"
-  | "html-to-pdf";
+  | "html-to-pdf"
+  | "pdf-to-markdown"
+  | "create-form"
+  | "workflow";
 
 interface ToolText {
   name: string;
@@ -60,6 +63,19 @@ const IMAGES = "image/jpeg,image/png,.jpg,.jpeg,.png";
 const OFFICE = ".doc,.docx,.odt,.rtf,.ppt,.pptx,.odp,.xls,.xlsx,.ods";
 
 export const tools: Tool[] = [
+  {
+    slug: "workflow",
+    category: "organize",
+    accept: `${PDF},${IMAGES},${OFFICE}`,
+    multiple: true,
+    minFiles: 1,
+    runsOn: "server",
+    next: [],
+    text: {
+      ar: { name: "سير العمل", desc: "نفّذ عدة أدوات متتالية بضغطة واحدة، واحفظ الخطوات لتعيد استخدامها.", action: "تنفيذ الخطوات" },
+      en: { name: "Workflow", desc: "Run several tools in a row with one click, and save the steps to use again.", action: "Run the steps" },
+    },
+  },
   {
     slug: "merge-pdf",
     category: "organize",
@@ -251,8 +267,8 @@ export const tools: Tool[] = [
     runsOn: "server",
     next: [],
     text: {
-      ar: { name: "PDF إلى JPG", desc: "حوّل كل صفحة إلى صورة JPG بالدقة التي تختارها.", action: "تحويل إلى صور" },
-      en: { name: "PDF to JPG", desc: "Turn every page into a JPG image at the resolution you choose.", action: "Convert to JPG" },
+      ar: { name: "PDF إلى JPG أو PNG", desc: "حوّل كل صفحة إلى صورة JPG أو PNG بالدقة التي تختارها.", action: "تحويل إلى صور" },
+      en: { name: "PDF to JPG or PNG", desc: "Turn every page into a JPG or PNG image at the resolution you choose.", action: "Convert to images" },
     },
   },
   {
@@ -347,6 +363,19 @@ export const tools: Tool[] = [
     },
   },
   {
+    slug: "create-form",
+    category: "edit",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "client",
+    next: ["fill-form", "protect-pdf"],
+    text: {
+      ar: { name: "إنشاء نموذج", desc: "أضف حقول نص ومربعات اختيار وقوائم إلى ملفك ليعبّئها غيرك.", action: "حفظ النموذج" },
+      en: { name: "Create form", desc: "Add text fields, checkboxes and lists for others to fill in.", action: "Save form" },
+    },
+  },
+  {
     slug: "redact-pdf",
     category: "security",
     accept: PDF,
@@ -396,6 +425,19 @@ export const tools: Tool[] = [
     text: {
       ar: { name: "PDF إلى PDF/A", desc: "احفظ ملفك بصيغة الأرشفة طويلة المدى.", action: "تحويل إلى PDF/A" },
       en: { name: "PDF to PDF/A", desc: "Save your file in the long-term archiving format.", action: "Convert to PDF/A" },
+    },
+  },
+  {
+    slug: "pdf-to-markdown",
+    category: "convert",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "server",
+    next: [],
+    text: {
+      ar: { name: "PDF إلى Markdown", desc: "استخرج النص بعناوينه وقوائمه وجداوله في ملف نصي بسيط. لا تُنقل الصور.", action: "تحويل إلى Markdown" },
+      en: { name: "PDF to Markdown", desc: "Get the text with its headings, lists and tables as a simple text file. Pictures are left out.", action: "Convert to Markdown" },
     },
   },
   {
