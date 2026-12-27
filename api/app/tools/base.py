@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+import pymupdf
 from pydantic import BaseModel
 
 
@@ -84,3 +85,33 @@ def run_command(args: list[str], timeout: int = 180, **place) -> None:
         raise ToolUserError("timeout") from exc
     except subprocess.CalledProcessError as exc:
         raise RuntimeError(exc.stderr.decode(errors="replace")[-2000:]) from exc
+
+
+def pdf_pages(path: Path) -> int:
+    """How many pages a PDF has; says why when it can't be read."""
+    try:
+        with pymupdf.open(path) as doc:
+            if doc.needs_pass:
+                raise ToolUserError("encrypted")
+            pages = doc.page_count
+    except ToolUserError:
+        raise
+    except Exception as exc:
+        raise ToolUserError("wrongType") from exc
+    if not pages:
+        raise ToolUserError("wrongType")
+    return pages
+
+
+def run_ghostscript(args: list[str], src: Path, dest: Path, timeout: int = 180) -> None:
+    """Rewrites a PDF. Ghostscript ends with success even when it can't open the file and writes an empty one,
+    so the file is checked first and its pages are counted after."""
+    pages = pdf_pages(src)
+    try:
+        run_program([*args, gs_output(dest), str(src)], timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise ToolUserError("timeout") from exc
+    except subprocess.CalledProcessError as exc:
+        raise ToolUserError("convertFailed") from exc
+    if pdf_pages(dest) != pages:
+        raise ToolUserError("convertFailed")

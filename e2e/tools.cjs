@@ -124,6 +124,14 @@ const CASES = [
       console.log("FAIL", slug, e.message.split("\n")[0]);
     }
   }
+  if (!process.env.ONLY) {  // a locked file among good ones: an error that names it, not an empty PDF
+    await page.goto(`${origin}/ar/compress-pdf/`);
+    await page.locator('input[type="file"]').first().setInputFiles(f("04.pdf", "10.pdf", "05.pdf"));
+    await page.waitForTimeout(1500);
+    await page.locator("[data-run]").click();
+    const told = await page.locator("aside [role=alert]").innerText({ timeout: 30000 }).catch(() => "nothing");
+    if (!/محمي بكلمة مرور/.test(told) || !told.includes("10.pdf") || /0[45]\.pdf/.test(told)) errors.push(`locked file: ${told}`);
+  }
   if (!process.env.ONLY) {  // a saved workflow survives a new page, without its password
     const kept = fs.readFileSync(path.join(out, ".profile", "workflows.json"), "utf8");
     if (!kept.includes("تجهيز الواجب") || kept.includes("1234")) errors.push(`saved workflow: ${kept}`);

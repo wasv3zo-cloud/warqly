@@ -173,6 +173,10 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
       ? t.needsLibreOffice
       : errorMessages[code] ?? t.errorTitle;
 
+  // One bad file stops them all, so name it: a PDF that got no thumbnail is locked or damaged.
+  const suspects = (code: string) => items.length > 1 && ["encrypted", "wrongType"].includes(code)
+    ? items.filter((it) => isPdf(it.file) && !it.thumb).map((it) => it.file.name) : [];
+
   const progressLabel = (p?: Progress) =>
     !p ? t.processing
     : p.phase === "uploading" ? `${t.uploading} ${p.percent}%`
@@ -359,7 +363,8 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
         )}
         {!enough && <p className="mt-5 text-sm text-ink-soft">{t.needMore}</p>}
         {stage.kind === "error" && (
-          <p role="alert" className="mt-5 border-s-[3px] border-danger bg-danger/5 px-3 py-2 text-sm text-danger">{stage.step && <bdi className="block font-semibold">{stage.step}</bdi>}{errorMessage(stage.code)}</p>
+          <p role="alert" className="mt-5 border-s-[3px] border-danger bg-danger/5 px-3 py-2 text-sm text-danger">{stage.step && <bdi className="block font-semibold">{stage.step}</bdi>}{errorMessage(stage.code)}
+            {suspects(stage.code).map((name) => <bdi key={name} className="block font-semibold">{name}</bdi>)}</p>
         )}
         <button data-run disabled={!ready} onClick={run} className="btn-primary mt-6 w-full py-3.5 text-lg">
           {busy ? stage.step ?? progressLabel(stage.progress) : text.action}

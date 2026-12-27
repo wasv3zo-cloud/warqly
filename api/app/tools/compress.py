@@ -8,7 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..config import settings
-from .base import ServerTool, find_program, gs_output, run_command
+from .base import ServerTool, find_program, run_ghostscript
 
 # Ghostscript presets, from smallest output to best quality.
 PRESETS = {"extreme": "/screen", "recommended": "/ebook", "low": "/printer"}
@@ -54,8 +54,8 @@ def _gs(gs: str, src: Path, dest: Path, preset: str, dpi: int | None = None) -> 
             f"-dMonoImageResolution={max(dpi * 2, 150)}",  # text scans stay readable
             "-dColorImageDownsampleThreshold=1.0", "-dGrayImageDownsampleThreshold=1.0",
         ]
-    args += ["-dNOPAUSE", "-dBATCH", "-dQUIET", "-dSAFER", gs_output(dest), str(src)]
-    run_command(args)
+    args += ["-dNOPAUSE", "-dBATCH", "-dQUIET", "-dSAFER"]
+    run_ghostscript(args, src, dest)
 
 
 def _to_target(gs: str, src: Path, dest: Path, limit: int, scratch: Path) -> None:

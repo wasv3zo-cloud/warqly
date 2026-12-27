@@ -4,7 +4,6 @@ from __future__ import annotations
 import difflib
 import re
 import unicodedata
-import subprocess
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -14,7 +13,7 @@ from pptx.util import Emu
 from pydantic import BaseModel, Field
 
 from .arabic_text import is_arabic, lines_on
-from .base import ServerTool, ToolUserError, gs_output, run_program
+from .base import ServerTool, ToolUserError, run_ghostscript
 from .compress import ghostscript
 from .pdf_extra import _open
 
@@ -203,11 +202,8 @@ def to_pdfa(inputs: list[Path], workdir: Path, _opts: PdfaOptions) -> list[Path]
     if not gs:
         raise ToolUserError("toolUnavailable")
     cmd = [gs, "-dPDFA=2", "-dBATCH", "-dNOPAUSE", "-dSAFER", "-dQUIET", "-sDEVICE=pdfwrite",
-           "-sColorConversionStrategy=RGB", "-dPDFACompatibilityPolicy=1", gs_output(dest), str(src)]
-    try:
-        run_program(cmd, timeout=300)
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-        raise ToolUserError("convertFailed") from exc
+           "-sColorConversionStrategy=RGB", "-dPDFACompatibilityPolicy=1"]
+    run_ghostscript(cmd, src, dest, timeout=300)
     return [dest]
 
 

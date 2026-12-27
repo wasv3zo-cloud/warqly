@@ -387,6 +387,21 @@ def test_percent_sign_in_a_name(client, tool, name):
         assert out.page_count == 2
 
 
+BAD_PDFS = {"encrypted": lambda: make_pdf(2, password="1234"), "wrongType": lambda: b"%PDF-1.7\nnothing here"}
+OPTIONS = {"protect-pdf": {"password": "1234"}, "unlock-pdf": {"password": "0000"}, "redact-pdf": {"words": "x"}}
+
+
+@pytest.mark.parametrize("why", BAD_PDFS)
+@pytest.mark.parametrize("tool", [s for s, t in TOOLS.items() if ".pdf" in t.extensions])
+def test_a_locked_or_broken_pdf_is_never_a_success(client, tool, why):
+    """Ghostscript once turned both into an empty PDF and the app said it was ready."""
+    files = [("a.pdf", BAD_PDFS[why](), "application/pdf")] * (2 if tool in ("compare-pdf", "merge-pdf") else 1)
+    _, state = run(client, tool, files, OPTIONS.get(tool), expect="failed")
+    assert state["error"] != "unknown"
+    if tool in ("compress-pdf", "pdf-to-pdfa"):
+        assert state["error"] == why
+
+
 def test_many_files_compress_together(client):
     _, state = run(client, "compress-pdf", [(f"{i}.pdf", make_pdf(), "application/pdf") for i in range(5)])
     assert state["output_name"].endswith(".zip")
