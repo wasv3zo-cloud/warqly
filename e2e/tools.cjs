@@ -95,7 +95,7 @@ const CASES = [
   if (odd !== 400) errors.push(`page server on a malformed address: ${odd}`);
 
   let failed = 0;
-  for (const [slug, files, setup] of CASES.filter(([s]) => !process.env.ONLY || process.env.ONLY.split(",").includes(s))) {
+  for (const [slug, files, setup] of CASES.filter(([s]) => !process.env.ONLY && !process.env.SKIP || process.env.ONLY?.split(",").includes(s))) {
     const start = Date.now();
     try {
       await page.goto(`${origin}/ar/${slug}/`);
@@ -153,6 +153,50 @@ const CASES = [
     if (fs.readdirSync(desk).length !== 4) errors.push(`second tool: ${fs.readdirSync(desk)}`);
 
     fs.rmSync(desk, { recursive: true });
+  }
+  if (!process.env.ONLY) {  // the home page: a file becomes a sentence, and the sentence runs
+    const said = () => page.locator("[data-sentence] h1").evaluate((h) => {
+      const copy = h.cloneNode(true); copy.querySelectorAll("select").forEach((s) => s.remove()); return copy.textContent.replace(/\s+/g, " ").trim();
+    });
+    const drop = async (...names) => { await page.goto(`${origin}/ar/`); await page.waitForTimeout(500); await page.locator('input[type="file"]').first().setInputFiles(f(...names)); await page.locator("[data-sentence]").waitFor(); };
+    const verb = page.getByLabel("ماذا تريد أن تفعل"), how = page.getByLabel("كيف");
+    await drop("photo.pdf");
+    if (await said() !== "اضغط ملف photo حتى يصير أخفّ مع جودة جيدة") errors.push(`sentence: ${await said()}`);
+    if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, "sentence.png") });
+    await how.selectOption({ label: "أصغر ما يمكن" });
+    await page.locator("[data-go]").press("Enter");
+    await page.locator("[data-result]").getByText("ملفك أخفّ بنسبة").waitFor({ timeout: 60000 });
+    await page.waitForTimeout(600);
+    if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, "done2.png") });
+    await drop("04.pdf", "05.pdf", "06.pdf");
+    if (await said() !== "ادمج هذه الملفات الثلاثة في ملف واحد") errors.push(`sentence: ${await said()}`);
+    await page.locator("[data-go]").click();
+    await page.locator("[data-result]").waitFor({ timeout: 60000 });
+    await drop("04.pdf");  // a password is needed: the page opens with the file and waits
+    await verb.selectOption({ label: "احمِ" });
+    if (await page.locator("[data-go]").innerText() !== "تابع") errors.push("protect ran with no password");
+    await page.locator("[data-go]").click();
+    await page.locator("[data-run]").waitFor();
+    const all = async (names) => { await drop(...names); const out = []; for (const v of await verb.locator("option").allInnerTexts()) out.push(v); return out; };
+    if ((await all(["04.pdf"])).length !== 22) errors.push(`verbs for a PDF: ${(await all(["04.pdf"])).length}`);
+    if ((await all(["office.docx"])).join() !== "حوّل,نفّذ عدة خطوات على") errors.push(`verbs for Word: ${await all(["office.docx"])}`);
+    // Pinned tools stay after a new start of the page; search finds a tool as people type it.
+    await page.goto(`${origin}/ar/`);
+    await page.getByRole("button", { name: "تحسين وحماية" }).click();
+    await page.getByRole("button", { name: "تثبيت: تنقيح PDF" }).click();
+    await page.waitForTimeout(300);
+    await page.reload();
+    await page.locator("[data-pins]").getByText("تنقيح PDF").waitFor();
+    if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, "home.png") });
+    await page.keyboard.press("Control+KeyK");
+    for (const [typed, want] of [["وورد", /Word/], ["اصلاح", /إصلاح PDF/], ["تعبئه", /تعبئة النماذج/], ["markdown", /Markdown/]]) {
+      await page.locator("dialog input").fill(typed);
+      const first = await page.locator("dialog li").first().innerText();
+      if (!want.test(first) || /لا توجد أداة/.test(first)) errors.push(`search ${typed}: ${first}`);
+    }
+    if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, "search.png") });
+    await page.locator("dialog input").press("Enter");
+    await page.waitForURL(/pdf-to-markdown/);
   }
   if (!process.env.ONLY) {  // files are put in order by dragging, by the arrows too
     await page.goto(`${origin}/ar/merge-pdf/`);

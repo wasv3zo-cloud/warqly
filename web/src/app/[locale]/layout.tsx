@@ -7,6 +7,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AppVersion } from "@/components/AppVersion";
+import { SearchTools } from "@/components/SearchTools";
 import { dir, getDict, isLocale, locales, type Locale } from "@/lib/i18n";
 // Bundled fonts: no network request, so they work offline in the desktop app.
 import "@fontsource/ibm-plex-sans-arabic/400.css";
@@ -49,13 +50,16 @@ export default async function LocaleLayout({ children, params }: {
               <img src="/icon.svg" alt="" className="h-9 w-9" />
               <span className="font-display text-2xl font-bold tracking-tight">{t.brand}</span>
             </Link>
-            <Link href={`/${other}`} className="rounded-[8px] px-3 py-1.5 text-sm text-muted hover:bg-sheet hover:text-ink">
-              {t.language}
-            </Link>
+            <span className="flex items-center gap-3">
+              <SearchTools locale={locale} />
+              <Link href={`/${other}`} className="rounded-[8px] px-3 py-1.5 text-sm text-muted hover:bg-sheet hover:text-ink">
+                {t.language}
+              </Link>
+            </span>
           </nav>
         </header>
 
-        <main className="flex-1 px-5 pb-20 pt-4">{children}</main>
+        <main className="flex-1 overflow-x-clip px-5 pb-20 pt-4">{children}</main>
 
         <footer className="border-t border-rule">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-5 py-6 text-sm text-muted">

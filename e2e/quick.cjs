@@ -96,13 +96,13 @@ const until = async (what, test) => { for (let i = 0; i < 150; i++) { const v = 
   await main.locator("[data-run]").waitFor();
   console.log("ok   sign opens with the file loaded");
 
-  // "All tools…" opens the home page, which asks what to do with that file.
+  // "All tools…" opens the home page, which says what can be done with that file.
   again("--quick", "menu", file("04.pdf", "للاختيار.pdf"));
   await wait(2000);
   await menu.locator('.svc[aria-label="كل الأدوات…"]').dispatchEvent("click");
-  await main.getByText("ماذا تريد أن تفعل بهذا الملف؟").waitFor();
-  assert.equal(await main.locator("bdi[title]").getAttribute("title"), "للاختيار.pdf");
-  assert.ok(await main.getByRole("link", { name: "تدوير PDF" }).count());
+  await main.locator("[data-sentence]").waitFor();
+  assert.match(await main.locator("[data-sentence] h1").innerText(), /للاختيار/);
+  assert.ok((await main.getByLabel("ماذا تريد أن تفعل").locator("option").allInnerTexts()).includes("دوّر صفحات"));
   if (process.env.SHOTS) await main.screenshot({ path: path.join(process.env.SHOTS, "all.png") });
   console.log("ok   all tools, with the file loaded");
 

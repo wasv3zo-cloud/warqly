@@ -9,7 +9,7 @@
      comes from the main process (radial:menu), so the right-click menu offers only what fits
      the selected files. */
   :root { --ink:#16231F; --muted:#5B6B65; --accent:#0F6B55; --marker:#F2C14E; --sheet:#fff; --line:#D9E0DC;
-    --soft:#F1F6F4; --danger:#B42318; --hub:#0F6B55; --busy:#0F6B55; --ease:cubic-bezier(.2,.8,.2,1); }
+    --soft:#F1F6F4; --danger:#B42318; --hub:#0F6B55; --busy:#0F6B55; --band:#F2C14E; --ease:cubic-bezier(.2,.8,.2,1); }
   html, body { margin:0; height:100%; background:transparent; overflow:hidden; user-select:none;
     font-family:"IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif; }
   svg { width:460px; height:460px; display:block; overflow:visible; }
@@ -22,8 +22,7 @@
   .cat .mark { transition: transform .3s var(--ease); }
   .cat.on .mark { transform: translate(var(--dx), var(--dy)); }
   .cat.on .bg { fill:var(--soft); stroke:var(--accent); }
-  .cat text { font-size:13px; font-weight:600; fill:var(--ink); text-anchor:middle; }
-  .badge text { fill:#fff; font-size:10.5px; font-weight:700; font-family:"Segoe UI",Tahoma,sans-serif; }
+  .cat text { font-size:14px; font-weight:700; fill:var(--ink); text-anchor:middle; }
   /* Outer ring: services unfold from their type, the nearest first. */
   .svc { opacity:0; pointer-events:none; transition: opacity .3s var(--ease); transition-delay: calc(var(--i) * 35ms); }
   .svc .bg { fill:var(--sheet); stroke:var(--line); stroke-width:1.5; transform-origin:230px 230px; transform: rotate(var(--from)) scale(.82);
@@ -31,8 +30,13 @@
   #outer.open .svc { opacity:1; pointer-events:auto; }
   #outer.open .svc .bg { transform:none; }
   #outer.closing .svc { transition-duration:.14s; transition-delay:0s; }
-  .svc:hover .bg, .svc.over .bg, .svc:focus-visible .bg { fill:#FBEBC2; stroke:var(--marker); }
-  .svc text { font-size:12px; font-weight:600; fill:var(--ink); text-anchor:middle; }
+  /* The service pointed at lifts off the ring, and the highlighter runs under its name. */
+  .svc .lift { transition: transform .18s var(--ease); }
+  :is(.svc:hover, .svc.over, .svc:focus-visible) .lift { transform: translate(var(--dx), var(--dy)); }
+  :is(.svc:hover, .svc.over, .svc:focus-visible) .bg { stroke:var(--accent); }
+  .svc .band { fill:var(--band); transform-box:fill-box; transform-origin:right; transform:scaleX(0); transition: transform .22s cubic-bezier(.22,1,.36,1); }
+  :is(.svc:hover, .svc.over, .svc:focus-visible) .band { transform:none; }
+  .svc text { font-size:13px; font-weight:600; fill:var(--ink); text-anchor:middle; }
   .svc text.sub { font-size:10px; font-weight:500; fill:var(--muted); }
   .cat:focus, .svc:focus, .hub:focus { outline:none; }
   .cat:focus-visible .bg { stroke:var(--accent); stroke-width:3; }
@@ -64,8 +68,7 @@
   @keyframes shake { 25% { transform: translateX(-6px) } 75% { transform: translateX(6px) } }
   @media (prefers-color-scheme: dark) {
     :root { --ink:#E8EEEB; --muted:#A9B8B2; --sheet:#1F2A26; --line:#3A4743; --soft:#243A33;
-      --accent:#34B896; --busy:#F2C14E; }  /* the brand green fades on dark: 1.9 to 1 */
-    .svc:hover .bg, .svc.over .bg, .svc:focus-visible .bg { fill:#4A3F1F; }
+      --accent:#34B896; --busy:#F2C14E; --band:#8A6A1B; }  /* the brand green fades on dark: 1.9 to 1 */
     #msg { background:rgba(31,42,38,.94); }
   }
   @media (forced-colors: active) {
@@ -132,11 +135,7 @@
       el("path", n === 1 ? { class: "bg", d: ring(R_HUB, R_IN), "fill-rule": "evenodd" }
         : { class: "bg", d: arc(R_HUB, R_IN, mid - span / 2 + 1, mid + span / 2 - 1) }, mark);
       const [bx, by] = pt((R_HUB + R_IN) / 2 + 2, mid);
-      const w = cat.badge.length > 1 ? 30 : 18;
-      const badge = el("g", { class: "badge" }, mark);
-      el("rect", { x: bx - w / 2, y: by - 20, width: w, height: 17, rx: 5, fill: cat.color }, badge);
-      el("text", { x: bx, y: by - 7.5, "text-anchor": "middle" }, badge).textContent = cat.badge;
-      el("text", { x: bx, y: by + 13 }, mark).textContent = cat.label;
+      el("text", { x: bx, y: by + 5 }, mark).textContent = cat.label;
       cat.mid = mid;
       // On its way out to a service the pointer may cut across a neighbouring type: wait before switching.
       g.addEventListener("pointerenter", () => {
@@ -177,11 +176,16 @@
       const a0 = start + k * slot + 1, a1 = start + (k + 1) * slot - 1, mid = (a0 + a1) / 2;
       const g = el("g", { class: "svc", tabindex: 0, role: "button", "aria-label": [s.label, s.sub].filter(Boolean).join(" ") }, outer);
       // Each slot starts rotated back towards its type, so the ring fans out from it.
-      g.style.cssText = `--i:${Math.round(Math.abs(k - (m - 1) / 2))}; --from:${((cat.mid - mid) * 0.7).toFixed(1)}deg`;
-      el("path", { class: "bg", d: arc(R_OUT0, R_OUT1, a0, a1) }, g);
+      g.style.cssText = `--i:${Math.round(Math.abs(k - (m - 1) / 2))}; --from:${((cat.mid - mid) * 0.7).toFixed(1)}deg; --dx:${(Math.cos(mid * Math.PI / 180) * 7).toFixed(1)}px; --dy:${(Math.sin(mid * Math.PI / 180) * 7).toFixed(1)}px`;
+      const lift = el("g", { class: "lift" }, g);
+      el("path", { class: "bg", d: arc(R_OUT0, R_OUT1, a0, a1) }, lift);
+      const band = el("rect", { class: "band", height: 7 }, lift);
       const [tx, ty] = pt((R_OUT0 + R_OUT1) / 2, mid);
-      el("text", { x: tx, y: ty + (s.sub ? -1 : 4) }, g).textContent = s.label;
-      if (s.sub) el("text", { class: "sub", x: tx, y: ty + 14 }, g).textContent = s.sub;
+      const name = el("text", { x: tx, y: ty + (s.sub ? -1 : 4) }, lift);
+      name.textContent = s.label;
+      const wide = name.getComputedTextLength() + 6;
+      for (const [k, v] of Object.entries({ x: tx - wide / 2, y: ty + (s.sub ? -5 : 0), width: wide })) band.setAttribute(k, v);
+      if (s.sub) el("text", { class: "sub", x: tx, y: ty + 14 }, lift).textContent = s.sub;
       g.addEventListener("pointerenter", () => clearTimeout(turnTimer));
       const go = () => (menu.files ? radial.run(s.key) : radial.open(s.key));
       g.addEventListener("click", go);

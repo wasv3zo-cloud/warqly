@@ -36,13 +36,20 @@
   [dir="ltr"] .marker { background-position: 0 88%; }
   .group:hover .marker, .group:focus-visible .marker, .marker[data-on="true"] { background-size: 100% 38%; }
 
-  /* Home drop target: the sheets fan out while files hover over it. */
+  /* Home drop target: a loose stack whose sheets fan out while files hover over it. */
+  .stack > span:nth-child(1) { transform: rotate(-9deg) translate(-12px, 4px); }
+  .stack > span:nth-child(2) { transform: rotate(6deg) translate(10px, 2px); }
   .stack > span { transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s; }
-  .stack[data-over="true"] > span:nth-child(1) { transform: rotate(-9deg) translate(-26px, 6px); }
-  .stack[data-over="true"] > span:nth-child(2) { transform: rotate(7deg) translate(24px, 2px); }
+  .stack[data-over="true"] > span:nth-child(1) { transform: rotate(-16deg) translate(-26px, 6px); }
+  .stack[data-over="true"] > span:nth-child(2) { transform: rotate(13deg) translate(24px, 2px); }
   .stack[data-over="true"] > span:nth-child(3) { transform: translateY(-8px); box-shadow: 0 24px 40px -18px rgba(22, 35, 31, 0.35); }
 }
 
+@layer components {
+  .stamp { transform: rotate(-13deg); animation: stamp 0.32s 0.15s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+  @keyframes stamp { from { opacity: 0; transform: rotate(-4deg) scale(1.5); } }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
+  *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; animation-delay: 0s !important; }
 }

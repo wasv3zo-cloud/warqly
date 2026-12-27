@@ -234,10 +234,10 @@ const SERVICES = {
   all: { slug: "", label: "كل الأدوات…", ext: [...PDF, ...DOC, ...PPT, ...XLS], open: true },  // the home page
 };
 const CATS = [
-  { key: "pdf", label: "PDF", badge: "PDF", color: "#C8372D", services: ["merge", "compress", "split", "sign", "ocr", "jpg", "protect"] },
-  { key: "word", label: "Word", badge: "W", color: "#2B579A", services: ["pdf2word", "word2pdf"] },
-  { key: "ppt", label: "PowerPoint", badge: "P", color: "#C43E1C", services: ["pdf2ppt", "ppt2pdf"] },
-  { key: "excel", label: "Excel", badge: "X", color: "#1D6F42", services: ["pdf2xls", "xls2pdf"] },
+  { key: "pdf", label: "PDF", services: ["merge", "compress", "split", "sign", "ocr", "jpg", "protect"] },
+  { key: "word", label: "Word", services: ["pdf2word", "word2pdf"] },
+  { key: "ppt", label: "PowerPoint", services: ["pdf2ppt", "ppt2pdf"] },
+  { key: "excel", label: "Excel", services: ["pdf2xls", "xls2pdf"] },
 ];
 const ALIAS = { word: "pdf2word" };  // right-click entries written by 1.5.x installers
 const extOf = (f) => path.extname(f).toLowerCase();
@@ -522,12 +522,17 @@ function takeArgs(argv) {
 }
 ipcMain.handle("warqly:take-files", () => { const f = pendingFiles; pendingFiles = []; return f; });
 
-const workflowsFile = () => path.join(app.getPath("userData"), "workflows.json");
-ipcMain.handle("warqly:load-workflows", () => fs.promises.readFile(workflowsFile(), "utf8").catch(() => "[]"));
-ipcMain.handle("warqly:save-workflows", async (_e, json) => {
-  if (typeof json !== "string" || json.length > 1e6) throw new Error("bad workflows");
-  await fs.promises.writeFile(`${workflowsFile()}.tmp`, json); // a full disk must not cost the user the old list
-  await fs.promises.rename(`${workflowsFile()}.tmp`, workflowsFile());
+// The page's small lists: saved workflows and pinned tools.
+const listFile = (name) => {
+  if (!["workflows", "pins"].includes(name)) throw new Error("unknown list");
+  return path.join(app.getPath("userData"), `${name}.json`);
+};
+ipcMain.handle("warqly:load", (_e, name) => fs.promises.readFile(listFile(name), "utf8").catch(() => "[]"));
+ipcMain.handle("warqly:save", async (_e, name, json) => {
+  if (typeof json !== "string" || json.length > 1e6) throw new Error("bad list");
+  const file = listFile(name);
+  await fs.promises.writeFile(`${file}.tmp`, json); // a full disk must not cost the user the old list
+  await fs.promises.rename(`${file}.tmp`, file);
 });
 
 ipcMain.on("warqly:config", (event) => {

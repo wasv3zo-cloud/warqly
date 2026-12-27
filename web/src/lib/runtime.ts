@@ -13,9 +13,9 @@ interface DesktopBridge {
   desktop: true;
   apiUrl: string;
   version: string;
-  /** Saved workflows, as JSON text; the page's own storage is lost because its port changes on every start. */
-  loadWorkflows?: () => Promise<string>;
-  saveWorkflows?: (json: string) => Promise<void>;
+  /** The small lists of `store.ts`, as JSON text. */
+  load?: (name: string) => Promise<string>;
+  save?: (name: string, json: string) => Promise<void>;
   takeFiles?: () => Promise<{ name: string; bytes: Uint8Array }[]>;
   /**
    * Saves a result (beside `source`, never over another file, or where the user says) and opens or shows it.

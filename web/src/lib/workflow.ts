@@ -9,6 +9,7 @@ import { defaultOptions, optionsReady, toProcessorOptions, type UiOptions } from
 import { deleteServerTask, runServerTool } from "./api";
 import type { Locale } from "./i18n";
 import { runInWorker, ToolError } from "./pdf/client";
+import { loadList, saveList } from "./store";
 import { getTool, type ToolSlug } from "./tools";
 
 export interface Step { id: string; slug: ToolSlug; options: UiOptions }
@@ -79,19 +80,10 @@ export async function runWorkflow(files: File[], steps: Step[], signal: AbortSig
 
 // ------------------------------------------------------- saved workflows --
 
-const KEY = "warqly-workflows";
-
 export async function loadWorkflows(): Promise<SavedWorkflow[]> {
-  try {
-    const text = window.warqly?.loadWorkflows ? await window.warqly.loadWorkflows() : localStorage.getItem(KEY);
-    const list: unknown = JSON.parse(text || "[]");
-    if (!Array.isArray(list)) return [];
-    // A tool this version doesn't know is dropped rather than breaking the page.
-    return (list as SavedWorkflow[]).filter((w) => typeof w?.name === "string" && Array.isArray(w.steps))
-      .map((w) => ({ name: w.name, steps: w.steps.filter((s) => MIDDLE.includes(s?.slug) || LAST.includes(s?.slug)) }));
-  } catch {
-    return [];
-  }
+  // A tool this version doesn't know is dropped rather than breaking the page.
+  return ((await loadList("workflows")) as SavedWorkflow[]).filter((w) => typeof w?.name === "string" && Array.isArray(w.steps))
+    .map((w) => ({ name: w.name, steps: w.steps.filter((s) => MIDDLE.includes(s?.slug) || LAST.includes(s?.slug)) }));
 }
 
 /** Passwords and the words to redact are never written to disk; the user types them again. */
@@ -99,8 +91,4 @@ export function toSaved(name: string, steps: Step[]): SavedWorkflow {
   return { name, steps: steps.map(({ slug, options }) => ({ slug, options: { ...options, password: "", confirm: "", redactWords: "" } })) };
 }
 
-export async function saveWorkflows(list: SavedWorkflow[]): Promise<void> {
-  const text = JSON.stringify(list);
-  if (window.warqly?.saveWorkflows) await window.warqly.saveWorkflows(text);
-  else localStorage.setItem(KEY, text);
-}
+export const saveWorkflows = (list: SavedWorkflow[]) => saveList("workflows", list);

@@ -4,6 +4,8 @@
  */
 "use client";
 
+import type { UiOptions } from "@/components/ToolOptions";
+
 /** Renders the first page of a PDF to a small data URL using PDF.js. */
 export async function pdfThumbnail(bytes: ArrayBuffer, width = 160): Promise<string | null> {
   try {
@@ -118,7 +120,8 @@ export function formatSize(bytes: number): string {
  * (or the files dropped on the home page) are parked here in memory and picked up by the next tool page after client-side
  * navigation. Nothing is written to disk or storage.
  */
-let handoff: File[] = [];
+interface Handoff { files: File[]; options?: Partial<UiOptions>; run?: boolean }
+let handoff: Handoff = { files: [] };
 const sources = new WeakMap<File, File>(); // a result made here → the user's own file it came from
 
 /** The result as a file for the next tool, remembering whose folder it belongs in. */
@@ -135,12 +138,13 @@ export async function takeGiven(): Promise<File[]> {
   return files.map((f) => new File([f.bytes as Uint8Array<ArrayBuffer>], f.name, { type: /\.pdf$/i.test(f.name) ? "application/pdf" : "" }));
 }
 
-export function setHandoff(files: File | File[]) {
-  handoff = Array.isArray(files) ? files : [files];
+/** `how`: options already chosen, and whether they are enough to start. */
+export function setHandoff(files: File | File[], how: Omit<Handoff, "files"> = {}) {
+  handoff = { files: Array.isArray(files) ? files : [files], ...how };
 }
 
-export function takeHandoff(): File[] {
-  const files = handoff;
-  handoff = [];
-  return files;
+export function takeHandoff(): Handoff {
+  const taken = handoff;
+  handoff = { files: [] };
+  return taken;
 }

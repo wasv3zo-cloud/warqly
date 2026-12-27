@@ -9,8 +9,8 @@ let given = "";  // where the quick menu's files came from; the page only sees t
 
 contextBridge.exposeInMainWorld("warqly", {
   ...ipcRenderer.sendSync("warqly:config"),
-  loadWorkflows: () => ipcRenderer.invoke("warqly:load-workflows"),
-  saveWorkflows: (json) => ipcRenderer.invoke("warqly:save-workflows", json),
+  load: (name) => ipcRenderer.invoke("warqly:load", name),
+  save: (name, json) => ipcRenderer.invoke("warqly:save", name, json),
   // Files from the quick menu, handed to the page once.
   takeFiles: async () => {
     const files = await ipcRenderer.invoke("warqly:take-files");

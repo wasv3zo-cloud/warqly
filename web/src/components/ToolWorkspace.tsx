@@ -5,20 +5,20 @@
  * Every tool uses this one component; what differs per tool comes from the
  * registry entry (`Tool`) and the options form.
  */
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Dict, Locale } from "@/lib/i18n";
-import { deleteServerTask, runServerTool, type Progress } from "@/lib/api";
-import { isDesktop, type ResultAction } from "@/lib/runtime";
+import { runServerTool, type Progress } from "@/lib/api";
+import { isDesktop } from "@/lib/runtime";
 import { countPagesInWorker, runInWorker, ToolError } from "@/lib/pdf/client";
 import { formReady, type CreateFormOptions, type FormOptions } from "@/lib/pdf/processors";
-import { downloadBytes, drawFieldTexts, formatSize, pdfThumbnail, resultFile, setHandoff, sourceOf, takeGiven, takeHandoff } from "@/lib/pdf/browser";
+import { drawFieldTexts, formatSize, pdfThumbnail, takeGiven, takeHandoff } from "@/lib/pdf/browser";
 import { extensionsOf, getTool, type Tool } from "@/lib/tools";
 import { FileName } from "./FileName";
 import { FormFields } from "./FormFields";
 import { PageOrganizer } from "./PageOrganizer";
 import { runWorkflow, workflowReady, type Step } from "@/lib/workflow";
 import { PageStamper } from "./PageStamper";
+import { pageCount, ResultCard, type Result } from "./ResultCard";
 import { ToolIcon } from "./ToolIcon";
 import { WorkflowSteps } from "./WorkflowSteps";
 import { defaultOptions, optionsReady, toProcessorOptions, ToolOptions, type UiOptions } from "./ToolOptions";
@@ -31,13 +31,6 @@ interface Item {
   thumb: string | null;
 }
 
-interface Result {
-  name: string;
-  bytes: Uint8Array;
-  inputSize: number;
-  taskId?: string; // set for server tools, so the user can delete the server copy
-}
-
 type Stage =
   | { kind: "edit" }
   | { kind: "processing"; progress?: Progress; step?: string }
@@ -46,13 +39,6 @@ type Stage =
 
 const isPdf = (f: File) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf");
 const isImage = (f: File) => /^image\/(jpeg|png)$/.test(f.type) || /\.(jpe?g|png)$/i.test(f.name);
-
-function pageCount(n: number, locale: Locale): string {
-  if (locale === "en") return n === 1 ? "1 page" : `${n} pages`;
-  if (n === 1) return "صفحة واحدة";
-  if (n === 2) return "صفحتان";
-  return `${n} ${n % 100 >= 3 && n % 100 <= 10 ? "صفحات" : "صفحة"}`;
-}
 
 export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale; t: Dict }) {
   const [items, setItems] = useState<Item[]>([]);
@@ -68,8 +54,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
   const abortRef = useRef<AbortController | null>(null);
   const text = tool.text[locale];
 
-  const [deleted, setDeleted] = useState(false);
-  const [saved, setSaved] = useState<{ path?: string; failed?: boolean }>({}); // the result on this computer
+  const runNow = useRef(false); // the sentence on the home page already said everything
   const [held, setHeld] = useState<number | null>(null); // the card being dragged…
   const [gap, setGap] = useState<number | null>(null);   // …and the gap it would land in
 
@@ -113,8 +98,9 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
 
   // Pick up a result handed over from the previous tool.
   useEffect(() => {
-    const handed = takeHandoff();
-    if (handed.length) addFiles(handed);
+    const { files: handed, options: preset, run: now } = takeHandoff();
+    if (preset) setOptions((o) => ({ ...o, ...preset }));
+    if (handed.length) addFiles(handed).then(() => { runNow.current = !!now; });
     // Desktop: files dropped on the tray menu arrive here.
     takeGiven().then((files) => { if (files.length) addFiles(files); });
   }, [addFiles]);
@@ -130,8 +116,6 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
 
   const run = async () => {
     setStage({ kind: "processing" });
-    setDeleted(false);
-    setSaved({});
     let step: string | undefined; // the workflow step being run, named in progress and errors
     try {
       let opts = editor ? editorOpts : await toProcessorOptions(tool.slug, options);
@@ -162,19 +146,11 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
     }
   };
 
-  /** Open, show or save the result; the first two save it beside the original, once. */
-  const act = async (action: ResultAction, output: Result) => {
-    const bridge = window.warqly?.result;
-    if (!bridge) return downloadBytes(output.bytes, output.name);
-    const source = sourceOf(items[0].file);
-    try {
-      let path = action !== "saveAs" && saved.path ? await bridge(action, source, output.name) : null;
-      path ??= await bridge(action, source, output.name, output.bytes);
-      if (path) setSaved({ path });
-    } catch {
-      setSaved({ failed: true });
-    }
-  };
+  useEffect(() => {
+    if (!runNow.current || !items.length) return;
+    runNow.current = false;
+    run();
+  }, [items]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the files have come in
 
   const reset = () => {
     setItems([]);
@@ -207,78 +183,8 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
 
   // ------------------------------------------------------------- result --
   if (stage.kind === "done") {
-    const { output } = stage;
-    const canHandOff = output.name.endsWith(".pdf");
-    const [file, folder] = (saved.path ?? "").split(/[\\/]/).reverse();
-    const less = output.inputSize > output.bytes.byteLength
-      ? Math.round((1 - output.bytes.byteLength / output.inputSize) * 100) : 0;
-    return (
-      <section className="sheet mx-auto max-w-2xl px-6 py-10 text-center sm:px-10" aria-live="polite">
-        <svg viewBox="0 0 48 48" className="mx-auto h-14 w-14 text-accent" fill="none" stroke="currentColor"
-          strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <circle cx="24" cy="24" r="20" />
-          <path d="M15 24.5l6 6 12-13" />
-        </svg>
-        <h2 className="mt-4 text-3xl font-bold">{t.done}</h2>
-        <p className="mt-2 text-muted"><FileName name={output.name} /> — <bdi dir="ltr">{formatSize(output.bytes.byteLength)}</bdi></p>
-        {tool.slug === "compress-pdf" && options.compressMode === "target" && output.name.endsWith(".pdf")
-          && output.bytes.byteLength > options.targetMb * 1024 * 1024 && (
-          <p className="mx-auto mt-4 max-w-md text-sm text-danger">{t.targetMissed.replace("{size}", `${options.targetMb} MB`)}</p>
-        )}
-        {tool.slug === "compress-pdf" && less > 0 && (
-          <p className="mt-4 inline-block bg-marker-wash px-3 py-1 font-semibold">
-            {t.saved} {less}%{" "}
-            <span className="ms-1 font-normal text-muted" dir="ltr">
-              ({formatSize(output.inputSize)} → {formatSize(output.bytes.byteLength)})
-            </span>
-          </p>
-        )}
-        <div className="mt-8 flex flex-wrap justify-center gap-3">
-          <button onClick={() => act("open", output)} className="btn-primary px-10 text-lg">{isDesktop() ? t.openFile : t.download}</button>
-          {isDesktop() && (
-            <>
-              <button onClick={() => act("show", output)} className="btn-quiet">{t.showInFolder}</button>
-              <button onClick={() => act("saveAs", output)} className="btn-quiet">{t.saveAs}</button>
-            </>
-          )}
-        </div>
-        {isDesktop() && (
-          <p className={`mt-4 text-sm ${saved.failed ? "text-danger" : "text-muted"}`}>
-            {saved.failed ? t.saveFailed : saved.path
-              ? <>{t.savedAt} <bdi className="text-ink" title={saved.path}>{folder}</bdi>: <FileName name={file!} className="text-ink" /></>
-              : t.willSave}
-          </p>
-        )}
-        <button onClick={reset} className="mt-5 text-sm text-muted underline underline-offset-4 hover:text-ink">{t.startOver}</button>
-
-        {output.taskId && !isDesktop() && (
-          <p className="mt-5 text-sm">
-            {deleted
-              ? <span className="text-accent">{t.deleted}</span>
-              : <button onClick={() => deleteServerTask(output.taskId!).then(() => setDeleted(true)).catch(() => {})}
-                  className="text-muted underline underline-offset-4 hover:text-danger">{t.deleteNow}</button>}
-          </p>
-        )}
-
-        {canHandOff && tool.next.length > 0 && (
-          <div className="mt-10 border-t border-rule pt-6 text-start">
-            <h3 className="mb-2 text-lg font-semibold text-ink-soft">{t.nextTools}</h3>
-            <ul className="grid gap-1 sm:grid-cols-2">
-              {tool.next.map((slug) => (
-                <li key={slug}>
-                  <Link href={`/${locale}/${slug}`}
-                    onClick={() => setHandoff(resultFile(output.bytes, output.name, items[0].file))}
-                    className="group flex items-center gap-3 rounded-[8px] px-2 py-2.5 hover:bg-paper">
-                    <ToolIcon slug={slug} className="h-5 w-5 shrink-0 text-accent" />
-                    <span className="marker">{getTool(slug)!.text[locale].name}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </section>
-    );
+    return <ResultCard tool={tool} output={stage.output} from={items[0].file} locale={locale} t={t} onReset={reset}
+      targetMb={tool.slug === "compress-pdf" && options.compressMode === "target" ? options.targetMb : null} />;
   }
 
   // -------------------------------------------------------- empty state --
