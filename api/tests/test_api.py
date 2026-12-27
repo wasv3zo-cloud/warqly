@@ -1,11 +1,18 @@
 """API tests: run every server tool through the real HTTP flow."""
 import dataclasses
 import io
+import os
+import socket
+import subprocess
+import sys
+import tempfile
 import threading
 import time
 from datetime import timedelta
 
+import httpx
 import pikepdf
+import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
@@ -367,3 +374,101 @@ def test_excel_gets_no_formulas_from_a_pdf(client):
     book = openpyxl.load_workbook(io.BytesIO(client.get(f"/tasks/{tid}/download").content))
     cells = {c.value: c.data_type for ws in book for row in ws for c in row}
     assert cells == {"=cmd|'/c calc'!A1": "s", "plain": "s", "=1+1": "s", "b": "s", 12: "n", "=A1": "s"}
+
+
+# ------------------------------------------------- files, helpers and Windows --
+
+@pytest.mark.parametrize("name", ["خصم 50%.pdf", "تقرير %d نهائي.pdf", "100%s.pdf", "a%05d.pdf"])
+@pytest.mark.parametrize("tool", ["compress-pdf", "pdf-to-pdfa"])
+def test_percent_sign_in_a_name(client, tool, name):
+    tid, state = run(client, tool, [(name, make_pdf(2), "application/pdf")])
+    assert state["output_name"].startswith(name.removesuffix(".pdf"))
+    with pymupdf.open(stream=client.get(f"/tasks/{tid}/download").content) as out:
+        assert out.page_count == 2
+
+
+def test_many_files_compress_together(client):
+    _, state = run(client, "compress-pdf", [(f"{i}.pdf", make_pdf(), "application/pdf") for i in range(5)])
+    assert state["output_name"].endswith(".zip")
+
+
+def test_a_held_file_is_deleted_once_let_go(client, monkeypatch):
+    """Windows refuses to delete an open file: the copy must go at the next look, not be forgotten."""
+    from app import cleanup, storage
+    from app.config import settings
+
+    tid, _ = run(client, "protect-pdf", [("x.pdf", make_pdf(), "application/pdf")], {"password": "abcd"})
+    folder = settings.data_dir / "files" / tid
+    work = Path(tempfile.gettempdir()) / f"warqly-job-{tid[:8]}-abc"
+    work.mkdir()
+    other = Path(tempfile.gettempdir()) / "warqly-not-ours"
+    other.mkdir(exist_ok=True)
+    with monkeypatch.context() as held:
+        held.setattr(storage.shutil, "rmtree", lambda *_a, **_k: None)
+        client.delete(f"/tasks/{tid}")
+        assert folder.exists()
+    assert client.get(f"/tasks/{tid}").status_code == 404
+    keep, _ = run(client, "protect-pdf", [("y.pdf", make_pdf(), "application/pdf")], {"password": "abcd"})
+    cleanup.delete_expired()
+    assert not folder.exists() and not work.exists()
+    assert other.exists() and client.get(f"/tasks/{keep}/download").status_code == 200
+    other.rmdir()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stand-in for Ghostscript is a shell script")
+def test_engine_ends_its_helpers_and_files_with_the_app(tmp_path):
+    """The app is killed in the middle of a job: its stdin pipe closes, and nothing may stay behind."""
+    slow = tmp_path / "gs"
+    slow.write_text(f'#!/bin/sh\necho $$ > "{tmp_path}/pid"\nexec sleep 60\n')
+    slow.chmod(0o755)
+    data = tmp_path / "data"
+    (data / "tmp").mkdir(parents=True)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env = {**os.environ, "PORT": str(port), "DATA_DIR": str(data), "TMPDIR": str(data / "tmp"), "GS_PATH": str(slow), "ACCESS_KEY": ""}
+    engine = subprocess.Popen([sys.executable, "desktop_entry.py"], cwd=Path(__file__).parents[1], env=env, stdin=subprocess.PIPE)
+    try:
+        with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False) as api:
+            for _ in range(100):
+                try:
+                    api.get("/health")
+                    break
+                except httpx.TransportError:
+                    time.sleep(0.1)
+            tid = api.post("/tasks", json={"tool": "compress-pdf"}).json()["id"]
+            api.post(f"/tasks/{tid}/files", files=[("files", ("سري.pdf", make_pdf(), "application/pdf"))])
+            api.post(f"/tasks/{tid}/process", json={})
+            for _ in range(100):
+                if (tmp_path / "pid").exists() and (tmp_path / "pid").read_text().strip():
+                    break
+                time.sleep(0.1)
+        helper = int((tmp_path / "pid").read_text())
+        os.kill(helper, 0)
+        engine.stdin.close()
+        engine.wait(10)
+        with pytest.raises(ProcessLookupError):
+            os.kill(helper, 0)
+        assert not data.exists()
+    finally:
+        engine.kill()
+
+
+@pytest.mark.parametrize("installed", ["تركي/Programs/tessdata", "برامجي/tessdata"])
+def test_tesseract_never_sees_an_arabic_path(tmp_path, monkeypatch, installed):
+    """On Windows it can't open one, and a user named in Arabic has one everywhere."""
+    from app.tools import ocr_engine
+
+    data, temp = tmp_path / installed, tmp_path / "تركي" / "data" / "tmp"
+    data.mkdir(parents=True)
+    (data / "ara.traineddata").write_text("x")
+    work = temp / "warqly-job-1"
+    work.mkdir(parents=True)
+    monkeypatch.setenv("TESSDATA_PREFIX", str(data))
+    monkeypatch.setattr(tempfile, "tempdir", str(temp))
+    seen = {}
+    monkeypatch.setattr(ocr_engine, "run_command", lambda args, timeout, **place: seen.update(args=args[1:], **place))
+    ocr_engine.page_to_pdf(work / "page-0.jpg", "ara")
+    given = [*seen["args"], seen["env"]["TESSDATA_PREFIX"]]
+    assert all(a.isascii() for a in given), given
+    assert (seen["cwd"] / given[-1] / "ara.traineddata").exists()

@@ -52,7 +52,7 @@
   .error .hub circle.base { fill:var(--danger); }
   .error .disc { animation: shake .4s; }
   #msg { position:absolute; left:0; right:0; bottom:6px; text-align:center; font-size:12px; color:var(--ink);
-    background:rgba(255,255,255,.94); border-radius:8px; margin:0 100px; padding:4px 6px; opacity:0; transition:opacity .2s; }
+    background:rgba(255,255,255,.94); border-radius:8px; margin:0 100px; padding:4px 6px; white-space:pre-line; overflow-wrap:anywhere; opacity:0; transition:opacity .2s; }
   #msg.show { opacity:1; }
   @keyframes pop { from { transform: scale(.6); opacity:0 } to { transform: scale(1); opacity:1 } }
   @keyframes fan { from { transform: rotate(-35deg) scale(.5); opacity:0 } to { transform: none; opacity:1 } }

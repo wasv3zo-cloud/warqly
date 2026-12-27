@@ -56,7 +56,7 @@ def run(inputs: list[Path], workdir: Path, opts: OcrOptions) -> list[Path]:
                 continue
             image = workdir / f"page-{index}.jpg"
             page.get_pixmap(dpi=DPI).save(image, jpg_quality=85)
-            single = stack.enter_context(pikepdf.open(page_to_pdf(image, workdir / f"page-{index}", lang)))
+            single = stack.enter_context(pikepdf.open(page_to_pdf(image, lang)))
             out.pages.append(single.pages[0])
         out.save(dest)
     return [dest]

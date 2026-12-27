@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from ..config import settings
 from . import office_com
-from .base import ServerTool, ToolUserError, find_program, run_command
+from .base import ServerTool, ToolUserError, find_program, run_command, run_program
 
 TIMEOUT = 240
 log = logging.getLogger(__name__)
@@ -49,8 +49,8 @@ def _microsoft(src: Path, dest: Path) -> bool:
     if not office_com.app_for(src.suffix.lower()):
         return False
     try:
-        subprocess.run([sys.executable, office_com.__file__, str(src.resolve()), str(dest.resolve()), str(TIMEOUT)],
-                       check=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=TIMEOUT + 30)  # stdin: see run_command
+        run_program([sys.executable, office_com.__file__, str(src.resolve()), str(dest.resolve()), str(TIMEOUT)],
+                    timeout=TIMEOUT + 30)
     except subprocess.CalledProcessError as exc:
         if exc.returncode == office_com.TOO_SLOW:
             raise ToolUserError("timeout") from exc

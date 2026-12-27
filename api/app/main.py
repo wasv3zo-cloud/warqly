@@ -55,7 +55,7 @@ async def lifespan(_app: FastAPI):
     async def cleanup_loop():
         while True:
             await asyncio.to_thread(delete_expired)
-            await asyncio.sleep(300)
+            await asyncio.sleep(60)
 
     # With Celery, the worker's beat schedule does the cleanup instead.
     job = None if settings.redis_url else asyncio.create_task(cleanup_loop())

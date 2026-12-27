@@ -8,7 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..config import settings
-from .base import ServerTool, find_program, run_command
+from .base import ServerTool, find_program, gs_output, run_command
 
 # Ghostscript presets, from smallest output to best quality.
 PRESETS = {"extreme": "/screen", "recommended": "/ebook", "low": "/printer"}
@@ -54,7 +54,7 @@ def _gs(gs: str, src: Path, dest: Path, preset: str, dpi: int | None = None) -> 
             f"-dMonoImageResolution={max(dpi * 2, 150)}",  # text scans stay readable
             "-dColorImageDownsampleThreshold=1.0", "-dGrayImageDownsampleThreshold=1.0",
         ]
-    args += ["-dNOPAUSE", "-dBATCH", "-dQUIET", "-dSAFER", f"-sOutputFile={dest}", str(src)]
+    args += ["-dNOPAUSE", "-dBATCH", "-dQUIET", "-dSAFER", gs_output(dest), str(src)]
     run_command(args)
 
 
@@ -99,7 +99,7 @@ def run(inputs: list[Path], workdir: Path, opts: CompressOptions) -> list[Path]:
 tool = ServerTool(
     slug="compress-pdf",
     extensions=(".pdf",),
-    max_files=2,
+    max_files=50,
     max_mb=200,
     options=CompressOptions,
     run=run,  # type: ignore[arg-type]

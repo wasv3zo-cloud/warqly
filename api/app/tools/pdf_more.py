@@ -14,7 +14,7 @@ from pptx.util import Emu
 from pydantic import BaseModel, Field
 
 from .arabic_text import is_arabic, lines_on
-from .base import ServerTool, ToolUserError
+from .base import ServerTool, ToolUserError, gs_output, run_program
 from .compress import ghostscript
 from .pdf_extra import _open
 
@@ -203,9 +203,9 @@ def to_pdfa(inputs: list[Path], workdir: Path, _opts: PdfaOptions) -> list[Path]
     if not gs:
         raise ToolUserError("toolUnavailable")
     cmd = [gs, "-dPDFA=2", "-dBATCH", "-dNOPAUSE", "-dSAFER", "-dQUIET", "-sDEVICE=pdfwrite",
-           "-sColorConversionStrategy=RGB", "-dPDFACompatibilityPolicy=1", f"-sOutputFile={dest}", str(src)]
+           "-sColorConversionStrategy=RGB", "-dPDFACompatibilityPolicy=1", gs_output(dest), str(src)]
     try:
-        subprocess.run(cmd, check=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=300)
+        run_program(cmd, timeout=300)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         raise ToolUserError("convertFailed") from exc
     return [dest]

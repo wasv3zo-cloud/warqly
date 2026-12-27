@@ -50,7 +50,8 @@ def process_task(task_id: str, options: dict) -> None:
 
         tool = TOOLS[task.tool]
         try:
-            with tempfile.TemporaryDirectory(prefix="warqly-") as tmp:
+            # Named after its task, for cleanup.py: a file some program still holds must not fail a finished job.
+            with tempfile.TemporaryDirectory(prefix=f"warqly-job-{task_id[:8]}-", ignore_cleanup_errors=True) as tmp:
                 workdir = Path(tmp)
                 inputs = []
                 for f in task.files:

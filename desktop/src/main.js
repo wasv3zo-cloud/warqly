@@ -24,7 +24,7 @@ const RES = DEV ? path.join(__dirname, "..", "..") : process.resourcesPath;
 const paths = {
   web: DEV ? path.join(RES, "web", "out") : path.join(RES, "web"),
   api: path.join(RES, "api"),
-  // Windows Python + Tesseract + Ghostscript, assembled by tools/fetch_runtime.py.
+  // Windows Python + Tesseract + Ghostscript, kept outside the repository.
   runtime: DEV ? path.join(__dirname, "..", "runtime") : path.join(RES, "runtime"),
 };
 const WIN = process.platform === "win32";
@@ -81,21 +81,24 @@ function clearData() {
 }
 
 function startApi(port, uiOrigin, key) {
-  // Everything here is temporary. It goes when the app quits (see will-quit); this clears what a crash left.
+  // Everything here is temporary. It goes when the app quits (see will-quit), and the engine deletes it when
+  // the app crashes; this clears what neither could. Each run has its own folder, so an engine still
+  // cleaning up after a crash can't touch the files of the next run.
   clearData();
-  const temp = path.join(dataDir(), "tmp");  // the tools' own work files too, so they go with the rest
+  const run = path.join(dataDir(), crypto.randomBytes(4).toString("hex"));
+  const temp = path.join(run, "tmp");  // the tools' own work files too, so they go with the rest
   fs.mkdirSync(temp, { recursive: true });
 
   const env = {
     ...process.env,
     ...runtimeEnv(),
     PORT: String(port),
-    DATA_DIR: dataDir(),
+    DATA_DIR: run,
     TEMP: temp, TMP: temp, TMPDIR: temp,
     CORS_ORIGINS: uiOrigin,
     ACCESS_KEY: key,
     MAX_MB: "500",
-    RETENTION_MINUTES: "15",
+    RETENTION_MINUTES: "14",  // the engine looks once a minute, so nothing gets older than 15
     WORKERS: "2",
     PYTHONUNBUFFERED: "1",
   };
@@ -321,6 +324,12 @@ function firstRunHint(shortcutOk) {
   tray.displayBalloon({ title: "ورقلي يعمل الآن", content, iconType: "info" });
 }
 
+/** Windows shutting down or signing out ends the app without `will-quit`. */
+function onSessionEnd() {
+  apiProcess?.kill();
+  clearData();
+}
+
 function createTray() {
   radial = new BrowserWindow({
     width: 460, height: 460, frame: false, transparent: true, resizable: false, show: false,
@@ -328,6 +337,7 @@ function createTray() {
     webPreferences: { preload: path.join(__dirname, "radial-preload.js"), contextIsolation: true, sandbox: true },
   });
   radial.loadFile(path.join(__dirname, "radial.html"));
+  radial.on("session-end", onSessionEnd);  // this window is always there
   // No hide on blur: starting a drag in Explorer takes the focus away before the file arrives.
   // The page closes itself after a few idle seconds instead (see radial.html).
 
@@ -356,29 +366,40 @@ async function quickRun(slug, files) {
   const task = await json(await fetch(`${api}/tasks`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tool: slug }),
   }));
-  const form = new FormData();
-  for (const f of files) form.append("files", new Blob([fs.readFileSync(f)]), path.basename(f));
-  await json(await fetch(`${api}/tasks/${task.id}/files`, { method: "POST", body: form }));
-  await json(await fetch(`${api}/tasks/${task.id}/process`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
-  }));
-  let state;
-  for (;;) {
-    state = await json(await fetch(`${api}/tasks/${task.id}`));
-    if (state.status === "done" || state.status === "failed") break;
-    await new Promise((r) => setTimeout(r, 400));
+  try {
+    const form = new FormData();
+    for (const f of files) form.append("files", new Blob([fs.readFileSync(f)]), path.basename(f));
+    await json(await fetch(`${api}/tasks/${task.id}/files`, { method: "POST", body: form }));
+    await json(await fetch(`${api}/tasks/${task.id}/process`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+    }));
+    let state;
+    for (;;) {
+      state = await json(await fetch(`${api}/tasks/${task.id}`));
+      if (state.status === "done" || state.status === "failed") break;
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    if (state.status === "failed") throw new Error(state.error || "failed");
+    const bytes = Buffer.from(await (await fetch(`${api}/tasks/${task.id}/download`)).arrayBuffer());
+    // Never overwrite: "name.pdf" → "name (2).pdf" if it already exists.
+    const dir = path.dirname(files[0]);
+    const { name, ext } = path.parse(state.output_name);
+    let dest = path.join(dir, name + ext);
+    for (let n = 2; fs.existsSync(dest); n++) dest = path.join(dir, `${name} (${n})${ext}`);
+    fs.writeFileSync(dest, bytes);
+    return dest;
+  } finally {
+    fetch(`${api}/tasks/${task.id}`, { method: "DELETE" }).catch(() => {});
   }
-  if (state.status === "failed") throw new Error(state.error || "failed");
-  const bytes = Buffer.from(await (await fetch(`${api}/tasks/${task.id}/download`)).arrayBuffer());
-  fetch(`${api}/tasks/${task.id}`, { method: "DELETE" }).catch(() => {});
-  // Never overwrite: "name.pdf" → "name (2).pdf" if it already exists.
-  const dir = path.dirname(files[0]);
-  const { name, ext } = path.parse(state.output_name);
-  let dest = path.join(dir, name + ext);
-  for (let n = 2; fs.existsSync(dest); n++) dest = path.join(dir, `${name} (${n})${ext}`);
-  fs.writeFileSync(dest, bytes);
-  return dest;
 }
+
+/** Why a file failed, in a few words: the quick menu has room for little more. */
+const REASONS = {
+  encrypted: "محمي بكلمة مرور", wrongType: "تالف أو ليس من هذا النوع", noText: "لا نص فيه", tooLarge: "أكبر من الحد المسموح",
+  tooManyPages: "صفحاته كثيرة", timeout: "استغرق وقتًا طويلًا", convertFailed: "تعذّر تحويله",
+  toolUnavailable: "يحتاج Microsoft Office أو LibreOffice المجاني (libreoffice.org)",
+};
+const reason = (err) => REASONS[err.message] || (err.code ? "تعذّر الحفظ بجانبه" : "تعذّرت معالجته");
 
 ipcMain.on("radial:close", () => radial.hide());
 ipcMain.on("radial:open", (_e, tool) => { radial.hide(); showMain(SERVICES[tool]?.slug); });
@@ -399,19 +420,29 @@ async function handleQuick(tool, files) {
   }
   if (!radial.isVisible()) { placeRadial(); radial.showInactive(); }  // show progress above the tray
   radial.busy = true;
-  radialState("busy", `جارٍ ${quick.doing}…`);
-  try {
-    const sorted = [...files].sort((a, b) => path.basename(a).localeCompare(path.basename(b), "ar", { numeric: true }));
-    const dest = await quickRun(quick.slug, sorted);
-    radialState("done", path.basename(dest));
-    shell.showItemInFolder(dest);
-    setTimeout(() => { radial.busy = false; radial.hide(); }, 1400);
-  } catch (err) {
-    radial.busy = false;
-    radialState("error", /toolUnavailable/.test(err.message) && quick.slug === "office-to-pdf"
-      ? "يحتاج Microsoft Office أو LibreOffice المجاني (libreoffice.org)"
-      : "تعذّرت المعالجة. افتح الأداة لمعرفة السبب.");
+  const sorted = [...files].sort((a, b) => path.basename(a).localeCompare(path.basename(b), "ar", { numeric: true }));
+  // Merging takes all the files at once; every other tool takes them one by one, and one bad file doesn't stop the rest.
+  const jobs = quick.slug === "merge-pdf" ? [sorted] : sorted.map((f) => [f]);
+  const made = [], failed = [];
+  for (const [i, job] of jobs.entries()) {
+    radialState("busy", `جارٍ ${quick.doing}…${jobs.length > 1 ? ` ${i + 1} من ${jobs.length}` : ""}`);
+    try {
+      made.push(await quickRun(quick.slug, job));
+    } catch (err) {
+      failed.push({ name: job.length === 1 ? path.basename(job[0]) : "", why: reason(err) });
+      if (err.message === "toolUnavailable") break;  // the same for every file
+    }
   }
+  radial.busy = false;
+  if (made.length) shell.showItemInFolder(made[0]);
+  if (!failed.length) {
+    radialState("done", made.length === 1 ? path.basename(made[0]) : `اكتملت الملفات كلها: ${made.length}`);
+    return setTimeout(() => { if (!radial.busy) radial.hide(); }, 1400);
+  }
+  if (jobs.length === 1) return radialState("error", `تعذّر ${quick.doing}: ${failed[0].why}`);
+  const shown = failed.slice(0, 2).map(({ name, why }) => `\u2068${name}\u2069: ${why}`);  // isolates: names can be English
+  if (failed.length > 2) shown.push(`وملفات أخرى: ${failed.length - 2}`);
+  radialState("error", [`اكتمل ${made.length} من ${jobs.length}`, ...shown].join("\n"));
 }
 
 /**

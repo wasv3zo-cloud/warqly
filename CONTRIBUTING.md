@@ -32,6 +32,7 @@ export ELECTRON=/path/to/electron
 xvfb-run node e2e/tools.cjs
 python3 e2e/check.py
 xvfb-run node e2e/quick.cjs
+xvfb-run python3 e2e/offline.py   # fails if anything tries to leave this computer (needs strace)
 ```
 
 ## Build the installer

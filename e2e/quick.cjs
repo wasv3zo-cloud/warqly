@@ -43,6 +43,23 @@ const until = async (what, test) => { for (let i = 0; i < 150; i++) { const v = 
   console.log("ok   Word file to PDF");
   await wait(2500);
 
+  // Five PDFs, one locked and one broken → the three good ones are made, and the menu says why the others failed.
+  const five = [file("04.pdf", "خصم 50%.pdf"), file("05.pdf", "عقد 3.pdf"), file("10.pdf", "مقفل.pdf"), file("04.pdf", "عقد 4.pdf"), path.join(work, "تالف.pdf")];
+  fs.writeFileSync(five[4], "%PDF-1.7\nnothing here");
+  for (const f of five) again("--quick", "menu", f);
+  await until("menu on five files", async () => /5/.test(await menu.locator("#count").textContent()));
+  await menu.locator(".cat").nth(1).dispatchEvent("click");
+  await wait(600);
+  await menu.locator('.svc[aria-label="PDF إلى Word"]').dispatchEvent("click");
+  await until("a report on five files", async () => /^اكتمل 3 من 5/.test(await menu.locator("#msg").textContent()));
+  const report = await menu.locator("#msg").textContent();
+  assert.match(report, /مقفل\.pdf\u2069: محمي بكلمة مرور/);
+  assert.match(report, /تالف\.pdf\u2069: /);
+  for (const n of ["خصم 50%.docx", "عقد 3.docx", "عقد 4.docx"]) assert.ok(fs.existsSync(path.join(work, n)), n);
+  if (process.env.SHOT) await menu.screenshot({ path: process.env.SHOT, omitBackground: true });
+  console.log("ok   five files one by one, with a reason for each that failed");
+  await wait(1000);
+
   // Opened on nothing (desktop right-click) → everything.
   again("--radial");
   await until("full menu", async () => (await labels(".cat")).length === 4);
@@ -75,7 +92,7 @@ const until = async (what, test) => { for (let i = 0; i < 150; i++) { const v = 
   const files = () => (fs.existsSync(data) ? fs.readdirSync(data, { recursive: true }).filter((n) => /\.(pdf|jpg|db)$/.test(n)) : []);
   await wait(1500);
   again("--quick", "ocr", file("07.pdf", "ممسوح.pdf"));
-  await until("a job under way", () => files().filter((n) => n.startsWith("tmp")).length);
+  await until("a job under way", () => files().filter((n) => n.includes(`${path.sep}tmp${path.sep}`)).length);
   const own = app.process();
   const engine = Number(execSync(`pgrep -P ${own.pid} -f desktop_entry`).toString());
   await app.evaluate(({ app: a }) => { setTimeout(() => a.quit(), 0); });
@@ -83,5 +100,17 @@ const until = async (what, test) => { for (let i = 0; i < 150; i++) { const v = 
   assert.deepEqual(files(), []);
   assert.throws(() => process.kill(engine, 0));
   console.log("ok   quitting mid-job leaves nothing behind");
+
+  // The same when the app is killed (Task Manager, a crash): the engine cleans up by itself.
+  const crash = await electron.launch({ executablePath: process.env.ELECTRON, args: [...args, "--hidden"] });
+  await until("menu after a restart", () => crash.windows().find((w) => w.url().endsWith("radial.html")));
+  await wait(1500);
+  again("--quick", "ocr", file("07.pdf", "ممسوح 2.pdf"));
+  await until("a second job under way", () => files().filter((n) => n.includes(`${path.sep}tmp${path.sep}`)).length);
+  const engine2 = Number(execSync(`pgrep -P ${crash.process().pid} -f desktop_entry`).toString());
+  crash.process().kill("SIGKILL");
+  await until("engine gone after the crash", () => { try { process.kill(engine2, 0); return false; } catch { return true; } });
+  assert.deepEqual(files(), []);
+  console.log("ok   a killed app leaves nothing behind either");
   process.exit(0);
 })().catch((e) => { console.log("FAIL", e.message); process.exit(1); });

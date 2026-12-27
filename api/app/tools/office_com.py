@@ -43,10 +43,16 @@ def _running(program: str) -> set[str]:
 def convert(src: Path, dest: Path, seconds: float) -> None:
     from comtypes.client import CreateObject
 
+    sys.path.append(str(Path(__file__).parents[1]))  # run as a program, not as part of the package
+    from winjob import Job
+
     name, program = app_for(src.suffix.lower())
     before = _running(program)
     app = CreateObject(name, dynamic=True)
     ours = _running(program) - before  # empty when PowerPoint was already open: it runs only once
+    job = Job()  # if this program is stopped, the Office it started stops too
+    for pid in ours:
+        job.add(int(pid))
 
     def give_up() -> None:
         for pid in ours:
@@ -82,6 +88,7 @@ def convert(src: Path, dest: Path, seconds: float) -> None:
     finally:
         if ours:
             app.Quit()
+        job.let_go()  # it closes in its own time
 
 
 if __name__ == "__main__":
