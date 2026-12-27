@@ -41,7 +41,7 @@ export default async function ToolPage({ params }: { params: Params }) {
       <header className="mx-auto mb-10 flex max-w-6xl flex-wrap items-end justify-between gap-4">
         <div>
           <Link href={`/${locale}`} className="text-sm text-muted hover:text-ink">{t.allTools}</Link>
-          <h1 className="mt-2 flex items-center gap-3 font-display text-4xl font-bold">
+          <h1 className="mt-2 flex items-center gap-3 text-3xl font-bold">
             <ToolIcon slug={tool.slug} className="h-9 w-9 text-accent" />
             {text.name}
           </h1>

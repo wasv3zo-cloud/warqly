@@ -9,11 +9,12 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Dict, Locale } from "@/lib/i18n";
 import { deleteServerTask, runServerTool, type Progress } from "@/lib/api";
-import { isDesktop } from "@/lib/runtime";
+import { isDesktop, type ResultAction } from "@/lib/runtime";
 import { countPagesInWorker, runInWorker, ToolError } from "@/lib/pdf/client";
 import { formReady, type CreateFormOptions, type FormOptions } from "@/lib/pdf/processors";
-import { downloadBytes, drawFieldTexts, formatSize, pdfThumbnail, setHandoff, takeHandoff } from "@/lib/pdf/browser";
+import { downloadBytes, drawFieldTexts, formatSize, pdfThumbnail, resultFile, setHandoff, sourceOf, takeGiven, takeHandoff } from "@/lib/pdf/browser";
 import { extensionsOf, getTool, type Tool } from "@/lib/tools";
+import { FileName } from "./FileName";
 import { FormFields } from "./FormFields";
 import { PageOrganizer } from "./PageOrganizer";
 import { runWorkflow, workflowReady, type Step } from "@/lib/workflow";
@@ -68,6 +69,9 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
   const text = tool.text[locale];
 
   const [deleted, setDeleted] = useState(false);
+  const [saved, setSaved] = useState<{ path?: string; failed?: boolean }>({}); // the result on this computer
+  const [held, setHeld] = useState<number | null>(null); // the card being dragged…
+  const [gap, setGap] = useState<number | null>(null);   // …and the gap it would land in
 
   const acceptsFile = useCallback(
     (f: File) => extensionsOf(tool).some((ext) => f.name.toLowerCase().endsWith(ext)),
@@ -82,11 +86,16 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
     if (valid.length === 0) return;
 
     const chosen = tool.multiple ? valid : valid.slice(0, 1);
-    const fresh: Item[] = await Promise.all(
-      chosen.map(async (file) => ({
-        id: crypto.randomUUID(), file, bytes: await file.arrayBuffer(), pages: null, thumb: null,
-      })),
-    );
+    let fresh: Item[];
+    try {
+      fresh = await Promise.all(
+        chosen.map(async (file) => ({
+          id: crypto.randomUUID(), file, bytes: await file.arrayBuffer(), pages: null, thumb: null,
+        })),
+      );
+    } catch {
+      return setNotice(t.unreadable); // moved, or held by another program
+    }
     setItems((prev) => (tool.multiple ? [...prev, ...fresh] : fresh));
     setStage({ kind: "edit" });
 
@@ -100,30 +109,29 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
         update({ thumb: URL.createObjectURL(item.file) });
       } // Office documents keep the tool icon as their thumbnail.
     }
-  }, [acceptsFile, t.wrongType, tool.multiple]);
+  }, [acceptsFile, t.unreadable, t.wrongType, tool.multiple]);
 
   // Pick up a result handed over from the previous tool.
   useEffect(() => {
     const handed = takeHandoff();
     if (handed.length) addFiles(handed);
     // Desktop: files dropped on the tray menu arrive here.
-    window.warqly?.takeFiles?.().then((files) => {
-      if (files.length) addFiles(files.map((f) => new File([f.bytes as Uint8Array<ArrayBuffer>], f.name, { type: "application/pdf" })));
-    });
+    takeGiven().then((files) => { if (files.length) addFiles(files); });
   }, [addFiles]);
 
-  const move = (index: number, delta: number) =>
+  /** Moves a file to the gap before position `to` (as counted before the move). */
+  const place = (from: number, to: number) =>
     setItems((prev) => {
       const next = [...prev];
-      const target = index + delta;
-      if (target < 0 || target >= next.length) return prev;
-      [next[index], next[target]] = [next[target], next[index]];
+      next.splice(to > from ? to - 1 : to, 0, ...next.splice(from, 1));
       return next;
     });
+  const move = (index: number, delta: number) => place(index, delta > 0 ? index + 2 : index - 1);
 
   const run = async () => {
     setStage({ kind: "processing" });
     setDeleted(false);
+    setSaved({});
     let step: string | undefined; // the workflow step being run, named in progress and errors
     try {
       let opts = editor ? editorOpts : await toProcessorOptions(tool.slug, options);
@@ -151,6 +159,20 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
     } catch (err) {
       if (abortRef.current?.signal.aborted) return setStage({ kind: "edit" });
       setStage({ kind: "error", code: err instanceof ToolError ? err.code : "unknown", step });
+    }
+  };
+
+  /** Open, show or save the result; the first two save it beside the original, once. */
+  const act = async (action: ResultAction, output: Result) => {
+    const bridge = window.warqly?.result;
+    if (!bridge) return downloadBytes(output.bytes, output.name);
+    const source = sourceOf(items[0].file);
+    try {
+      let path = action !== "saveAs" && saved.path ? await bridge(action, source, output.name) : null;
+      path ??= await bridge(action, source, output.name, output.bytes);
+      if (path) setSaved({ path });
+    } catch {
+      setSaved({ failed: true });
     }
   };
 
@@ -187,7 +209,8 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
   if (stage.kind === "done") {
     const { output } = stage;
     const canHandOff = output.name.endsWith(".pdf");
-    const saved = output.inputSize > output.bytes.byteLength
+    const [file, folder] = (saved.path ?? "").split(/[\\/]/).reverse();
+    const less = output.inputSize > output.bytes.byteLength
       ? Math.round((1 - output.bytes.byteLength / output.inputSize) * 100) : 0;
     return (
       <section className="sheet mx-auto max-w-2xl px-6 py-10 text-center sm:px-10" aria-live="polite">
@@ -196,24 +219,37 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
           <circle cx="24" cy="24" r="20" />
           <path d="M15 24.5l6 6 12-13" />
         </svg>
-        <h2 className="mt-4 font-display text-3xl">{t.done}</h2>
-        <p className="mt-2 text-muted"><bdi>{output.name}</bdi> — <bdi dir="ltr">{formatSize(output.bytes.byteLength)}</bdi></p>
+        <h2 className="mt-4 text-3xl font-bold">{t.done}</h2>
+        <p className="mt-2 text-muted"><FileName name={output.name} /> — <bdi dir="ltr">{formatSize(output.bytes.byteLength)}</bdi></p>
         {tool.slug === "compress-pdf" && options.compressMode === "target" && output.name.endsWith(".pdf")
           && output.bytes.byteLength > options.targetMb * 1024 * 1024 && (
           <p className="mx-auto mt-4 max-w-md text-sm text-danger">{t.targetMissed.replace("{size}", `${options.targetMb} MB`)}</p>
         )}
-        {tool.slug === "compress-pdf" && saved > 0 && (
+        {tool.slug === "compress-pdf" && less > 0 && (
           <p className="mt-4 inline-block bg-marker-wash px-3 py-1 font-semibold">
-            {t.saved} {saved}%{" "}
+            {t.saved} {less}%{" "}
             <span className="ms-1 font-normal text-muted" dir="ltr">
-              ({formatSize(output.inputSize)} ← {formatSize(output.bytes.byteLength)})
+              ({formatSize(output.inputSize)} → {formatSize(output.bytes.byteLength)})
             </span>
           </p>
         )}
         <div className="mt-8 flex flex-wrap justify-center gap-3">
-          <button onClick={() => downloadBytes(output.bytes, output.name)} className="btn-primary px-10 text-lg">{t.download}</button>
-          <button onClick={reset} className="btn-quiet">{t.startOver}</button>
+          <button onClick={() => act("open", output)} className="btn-primary px-10 text-lg">{isDesktop() ? t.openFile : t.download}</button>
+          {isDesktop() && (
+            <>
+              <button onClick={() => act("show", output)} className="btn-quiet">{t.showInFolder}</button>
+              <button onClick={() => act("saveAs", output)} className="btn-quiet">{t.saveAs}</button>
+            </>
+          )}
         </div>
+        {isDesktop() && (
+          <p className={`mt-4 text-sm ${saved.failed ? "text-danger" : "text-muted"}`}>
+            {saved.failed ? t.saveFailed : saved.path
+              ? <>{t.savedAt} <bdi className="text-ink" title={saved.path}>{folder}</bdi>: <FileName name={file!} className="text-ink" /></>
+              : t.willSave}
+          </p>
+        )}
+        <button onClick={reset} className="mt-5 text-sm text-muted underline underline-offset-4 hover:text-ink">{t.startOver}</button>
 
         {output.taskId && !isDesktop() && (
           <p className="mt-5 text-sm">
@@ -226,12 +262,12 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
 
         {canHandOff && tool.next.length > 0 && (
           <div className="mt-10 border-t border-rule pt-6 text-start">
-            <h3 className="mb-2 font-display text-lg text-ink-soft">{t.nextTools}</h3>
+            <h3 className="mb-2 text-lg font-semibold text-ink-soft">{t.nextTools}</h3>
             <ul className="grid gap-1 sm:grid-cols-2">
               {tool.next.map((slug) => (
                 <li key={slug}>
                   <Link href={`/${locale}/${slug}`}
-                    onClick={() => setHandoff(new File([output.bytes as Uint8Array<ArrayBuffer>], output.name, { type: "application/pdf" }))}
+                    onClick={() => setHandoff(resultFile(output.bytes, output.name, items[0].file))}
                     className="group flex items-center gap-3 rounded-[8px] px-2 py-2.5 hover:bg-paper">
                     <ToolIcon slug={slug} className="h-5 w-5 shrink-0 text-accent" />
                     <span className="marker">{getTool(slug)!.text[locale].name}</span>
@@ -252,15 +288,20 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
   );
 
   const dropHandlers = {
-    onDragOver: (e: React.DragEvent) => { e.preventDefault(); setDragging(true); },
+    onDragOver: (e: React.DragEvent) => { e.preventDefault(); if (held === null) setDragging(true); },
     onDragLeave: () => setDragging(false),
-    onDrop: (e: React.DragEvent) => { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      setDragging(false);
+      if (held === null) addFiles(e.dataTransfer.files);
+      else if (gap !== null) place(held, gap);
+    },
   };
 
   if (items.length === 0) {
     return (
       <section {...dropHandlers}
-        className={`sheet mx-auto flex max-w-2xl flex-col items-center px-6 py-14 text-center transition-shadow ${dragging ? "shadow-lift ring-2 ring-marker" : ""}`}>
+        className={`sheet mx-auto flex max-w-2xl flex-col items-center px-6 py-14 text-center transition-shadow ${dragging ? "shadow-lift ring-2 ring-accent" : ""}`}>
         {picker}
         <ToolIcon slug={tool.slug} className="h-14 w-14 text-accent" />
         <button onClick={() => inputRef.current?.click()} className="btn-primary mt-6 px-10 text-lg">{t.choose}</button>
@@ -272,6 +313,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
 
   // ------------------------------------------------------ editing state --
   const busy = stage.kind === "processing";
+  const sortable = tool.multiple && items.length > 1 && !busy;
   const enough = items.length >= tool.minFiles;
   const editorReady = !editor || (editorOpts !== null
     && !("stamps" in (editorOpts as object) && (editorOpts as { stamps: unknown[] }).stamps.length === 0)
@@ -289,7 +331,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
   return (
     <section {...(editor ? {} : dropHandlers)} aria-busy={busy} className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[1fr_340px]">
       {picker}
-      <div className={`rounded-[10px] p-1 transition-shadow ${dragging ? "ring-2 ring-marker" : ""}`}>
+      <div className={`rounded-[10px] p-1 transition-shadow ${dragging ? "ring-2 ring-accent" : ""}`}>
         {editor ? (
           tool.slug === "organize-pdf" ? <PageOrganizer bytes={items[0].bytes} onChange={setEditorOpts} t={t} />
           : tool.slug === "fill-form" ? <FormFields bytes={items[0].bytes} onChange={setEditorOpts} t={t} />
@@ -297,17 +339,28 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
         ) : (
         <ul className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4">
           {items.map((it, i) => (
-            <li key={it.id}>
-              <div className="sheet relative flex aspect-[3/4] items-center justify-center overflow-hidden p-2">
+            <li key={it.id} className={`relative ${sortable ? "cursor-grab" : ""}`} draggable={sortable}
+              onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; setHeld(i); }}
+              onDragEnd={() => { setHeld(null); setGap(null); }}
+              onDragOver={(e) => {
+                if (held === null) return;
+                const box = e.currentTarget.getBoundingClientRect();
+                const after = (e.clientX < box.left + box.width / 2) === (locale === "ar"); // Arabic runs right to left
+                setGap(after ? i + 1 : i);
+              }}>
+              {held !== null && gap !== null && gap !== held && gap !== held + 1 && (gap === i || (gap === i + 1 && i === items.length - 1)) && (
+                <span data-gap aria-hidden className={`absolute bottom-12 top-0 z-10 w-1 rounded-full bg-accent ${gap === i ? "-start-3" : "-end-3"}`} />
+              )}
+              <div className={`sheet relative flex aspect-[3/4] transition-shadow ${held === i ? "opacity-60 shadow-lift" : ""} items-center justify-center overflow-hidden p-2`}>
                 {it.thumb
                   // eslint-disable-next-line @next/next/no-img-element
-                  ? <img src={it.thumb} alt="" className="max-h-full max-w-full object-contain" />
+                  ? <img src={it.thumb} alt="" draggable={false} className="max-h-full max-w-full object-contain" />
                   : <ToolIcon slug={tool.slug} className="h-10 w-10 text-rule" />}
                 {tool.multiple && items.length > 1 && (
                   <span className="absolute start-2 top-2 grid h-6 min-w-6 place-items-center rounded-full bg-ink px-1.5 text-xs font-semibold text-white">{i + 1}</span>
                 )}
               </div>
-              <p className="mt-2 truncate text-sm font-medium" dir="auto" title={it.file.name}>{it.file.name}</p>
+              <p className="mt-2 text-sm font-medium"><FileName name={it.file.name} /></p>
               <div className="mt-1 flex items-center justify-between gap-2 text-xs text-muted">
                 <span>
                   <bdi dir="ltr">{formatSize(it.file.size)}</bdi>
@@ -353,7 +406,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
           <p className="leading-relaxed text-ink-soft">{tool.slug === "merge-pdf" ? t.orderHint : text.desc}</p>
         ) : (
           <>
-            <h2 className="border-b border-rule pb-3 font-display text-xl">{t.options}</h2>
+            <h2 className="border-b border-rule pb-3 text-xl font-semibold">{t.options}</h2>
             <div className="pt-5">
               {tool.slug === "workflow"
                 ? <WorkflowSteps steps={steps} onChange={setSteps} locale={locale} t={t} />
@@ -364,7 +417,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
         {!enough && <p className="mt-5 text-sm text-ink-soft">{t.needMore}</p>}
         {stage.kind === "error" && (
           <p role="alert" className="mt-5 border-s-[3px] border-danger bg-danger/5 px-3 py-2 text-sm text-danger">{stage.step && <bdi className="block font-semibold">{stage.step}</bdi>}{errorMessage(stage.code)}
-            {suspects(stage.code).map((name) => <bdi key={name} className="block font-semibold">{name}</bdi>)}</p>
+            {suspects(stage.code).map((name) => <span key={name} className="block font-semibold"><FileName name={name} /></span>)}</p>
         )}
         <button data-run disabled={!ready} onClick={run} className="btn-primary mt-6 w-full py-3.5 text-lg">
           {busy ? stage.step ?? progressLabel(stage.progress) : text.action}

@@ -119,6 +119,21 @@ export function formatSize(bytes: number): string {
  * navigation. Nothing is written to disk or storage.
  */
 let handoff: File[] = [];
+const sources = new WeakMap<File, File>(); // a result made here → the user's own file it came from
+
+/** The result as a file for the next tool, remembering whose folder it belongs in. */
+export function resultFile(bytes: Uint8Array, name: string, from: File): File {
+  const file = new File([bytes as Uint8Array<ArrayBuffer>], name, { type: "application/pdf" });
+  sources.set(file, sourceOf(from));
+  return file;
+}
+export const sourceOf = (file: File) => sources.get(file) ?? file;
+
+/** Desktop: files that came from the quick menu. */
+export async function takeGiven(): Promise<File[]> {
+  const files = (await window.warqly?.takeFiles?.()) ?? [];
+  return files.map((f) => new File([f.bytes as Uint8Array<ArrayBuffer>], f.name, { type: /\.pdf$/i.test(f.name) ? "application/pdf" : "" }));
+}
 
 export function setHandoff(files: File | File[]) {
   handoff = Array.isArray(files) ? files : [files];

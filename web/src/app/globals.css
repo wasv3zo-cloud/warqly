@@ -12,7 +12,7 @@
     font-feature-settings: "kern";
   }
   ::selection { background: #FBEBC2; }
-  :focus-visible { outline: 3px solid #F2C14E; outline-offset: 2px; border-radius: 6px; }
+  :focus-visible { outline: 3px solid #0F6B55; outline-offset: 2px; border-radius: 6px; }
 }
 
 @layer components {
@@ -37,7 +37,7 @@
   .group:hover .marker, .group:focus-visible .marker, .marker[data-on="true"] { background-size: 100% 38%; }
 
   /* Home drop target: the sheets fan out while files hover over it. */
-  .stack > span { transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.32s; }
+  .stack > span { transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s; }
   .stack[data-over="true"] > span:nth-child(1) { transform: rotate(-9deg) translate(-26px, 6px); }
   .stack[data-over="true"] > span:nth-child(2) { transform: rotate(7deg) translate(24px, 2px); }
   .stack[data-over="true"] > span:nth-child(3) { transform: translateY(-8px); box-shadow: 0 24px 40px -18px rgba(22, 35, 31, 0.35); }

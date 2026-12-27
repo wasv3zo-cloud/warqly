@@ -126,7 +126,7 @@ export function PageStamper({ bytes, mode, locale, onChange, t }: {
         </div>
         <span className="flex gap-1">
           {COLORS.map((c) => (
-            <button key={c} aria-label={c} onClick={() => setColor(c)} className={`h-6 w-6 rounded-full ring-2 ${color === c ? "ring-marker" : "ring-transparent"}`} style={{ background: c }} />
+            <button key={c} aria-label={c} onClick={() => setColor(c)} className={`h-6 w-6 rounded-full ring-2 ${color === c ? "ring-accent" : "ring-transparent"}`} style={{ background: c }} />
           ))}
         </span>
       </div>

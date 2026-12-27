@@ -7,6 +7,8 @@
  * site is built by `npm run export`, so even the first paint says files stay here.
  */
 
+export type ResultAction = "open" | "show" | "saveAs";
+
 interface DesktopBridge {
   desktop: true;
   apiUrl: string;
@@ -15,6 +17,11 @@ interface DesktopBridge {
   loadWorkflows?: () => Promise<string>;
   saveWorkflows?: (json: string) => Promise<void>;
   takeFiles?: () => Promise<{ name: string; bytes: Uint8Array }[]>;
+  /**
+   * Saves a result (beside `source`, never over another file, or where the user says) and opens or shows it.
+   * Without bytes it works on the last file saved. Resolves to its path; null = cancelled, or no longer there.
+   */
+  result?: (action: ResultAction, source: File, name: string, bytes?: Uint8Array) => Promise<string | null>;
 }
 
 declare global {

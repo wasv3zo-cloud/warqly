@@ -35,7 +35,7 @@ let mainWindow = null;
 let uiBase = "";
 let tray = null;
 let radial = null;
-let pendingFiles = []; // files dropped on "Sign", picked up by the page once it loads
+let pendingFiles = []; // files the quick menu opened a page with, picked up once it loads
 const config = { desktop: true, apiUrl: "", version: app.getVersion() };
 
 // Offline means offline: Chromium's own background traffic (spell-check dictionaries, component
@@ -134,7 +134,7 @@ function createWindow(slug) {
     minHeight: 600,
     title: "ورقلي",
     icon: ICON,
-    backgroundColor: "#f8fafc",
+    backgroundColor: "#F3F5F2",
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
@@ -221,7 +221,6 @@ const SERVICES = {
   merge: { slug: "merge-pdf", label: "دمج", doing: "الدمج", ext: PDF },
   compress: { slug: "compress-pdf", label: "ضغط", doing: "الضغط", ext: PDF },
   split: { slug: "split-pdf", label: "تقسيم", ext: PDF, open: true },
-  rotate: { slug: "rotate-pdf", label: "تدوير", ext: PDF, open: true },
   sign: { slug: "sign-pdf", label: "توقيع", ext: PDF, open: true },
   protect: { slug: "protect-pdf", label: "حماية", ext: PDF, open: true },
   ocr: { slug: "ocr-pdf", label: "OCR", sub: "نص قابل للبحث", doing: "التعرّف على النص", ext: PDF },
@@ -232,9 +231,10 @@ const SERVICES = {
   ppt2pdf: { slug: "office-to-pdf", label: "PowerPoint", sub: "إلى PDF", doing: "التحويل إلى PDF", ext: PPT },
   pdf2xls: { slug: "pdf-to-excel", label: "PDF", sub: "إلى Excel", doing: "التحويل إلى Excel", ext: PDF },
   xls2pdf: { slug: "office-to-pdf", label: "Excel", sub: "إلى PDF", doing: "التحويل إلى PDF", ext: XLS },
+  all: { slug: "", label: "كل الأدوات…", ext: [...PDF, ...DOC, ...PPT, ...XLS], open: true },  // the home page
 };
 const CATS = [
-  { key: "pdf", label: "PDF", badge: "PDF", color: "#C8372D", services: ["merge", "compress", "split", "rotate", "sign", "protect", "ocr", "jpg"] },
+  { key: "pdf", label: "PDF", badge: "PDF", color: "#C8372D", services: ["merge", "compress", "split", "sign", "ocr", "jpg", "protect"] },
   { key: "word", label: "Word", badge: "W", color: "#2B579A", services: ["pdf2word", "word2pdf"] },
   { key: "ppt", label: "PowerPoint", badge: "P", color: "#C43E1C", services: ["pdf2ppt", "ppt2pdf"] },
   { key: "excel", label: "Excel", badge: "X", color: "#1D6F42", services: ["pdf2xls", "xls2pdf"] },
@@ -242,10 +242,16 @@ const CATS = [
 const ALIAS = { word: "pdf2word" };  // right-click entries written by 1.5.x installers
 const extOf = (f) => path.extname(f).toLowerCase();
 
-/** The menu model: every service, or (opened on files) only those that accept all of them. */
+/**
+ * The menu model: every service, or (opened on files) only those that accept all of them.
+ * Up to six for each type, the most used first, then the way to the rest.
+ */
 function menuFor(files) {
-  const pick = (fits) => CATS.map((c) => ({ ...c, services: c.services.filter(fits).map((key) => ({ key, ...SERVICES[key] })) }))
-    .filter((c) => c.services.length);
+  // One file can't be merged; several can't be signed or split, whose pages take one.
+  const useful = (key) => !files.length || (files.length === 1 ? key !== "merge" : !SERVICES[key].open);
+  const pick = (fits) => CATS.map((c) => ({ ...c, services: c.services.filter((key) => useful(key) && fits(key)).slice(0, 6) }))
+    .filter((c) => c.services.length)
+    .map((c) => ({ ...c, services: [...c.services, "all"].map((key) => ({ key, ...SERVICES[key] })) }));
   const accepts = (key, f) => SERVICES[key].ext.includes(extOf(f));
   // A mixed selection (PDF and Word together) that no service takes whole: offer what fits any
   // of them; the chosen service then works on the files it accepts.
@@ -258,13 +264,15 @@ let menuFiles = [];  // files the menu was opened on from Explorer
 function showMain(slug) {
   if (!uiBase) return;  // still starting up
   if (!mainWindow) return createWindow(slug).then(() => mainWindow?.show());
-  if (slug) mainWindow.loadURL(`${uiBase}/ar/${slug}/`);
+  if (slug !== undefined) mainWindow.loadURL(`${uiBase}/ar/${slug ? `${slug}/` : ""}`);
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
 }
 
+let menuState = "idle";
 function radialState(state, text = "") {
+  menuState = state;
   if (radial && !radial.isDestroyed()) radial.webContents.send("radial:state", { state, text });
 }
 
@@ -338,8 +346,9 @@ function createTray() {
   });
   radial.loadFile(path.join(__dirname, "radial.html"));
   radial.on("session-end", onSessionEnd);  // this window is always there
-  // No hide on blur: starting a drag in Explorer takes the focus away before the file arrives.
-  // The page closes itself after a few idle seconds instead (see radial.html).
+  // Opened on files, a click anywhere else closes it. Opened on none, it stays: starting a drag in
+  // Explorer takes the focus away before the file arrives. That one closes after a few idle seconds.
+  radial.on("blur", () => { if (menuFiles.length && menuState === "idle") radial.hide(); });
 
   tray = new Tray(ICON);
   tray.setToolTip("ورقلي — انقر لفتح القائمة السريعة");
@@ -358,6 +367,49 @@ function createTray() {
   ]));
   firstRunHint(shortcutOk);
 }
+
+/** Writes a new file and never replaces one: "name.pdf" → "name (2).pdf" if it already exists. */
+function saveBeside(dir, fileName, bytes) {
+  const { name, ext } = path.parse(path.basename(fileName));
+  for (let n = 1; ; n++) {
+    const dest = path.join(dir, n === 1 ? name + ext : `${name} (${n})${ext}`);
+    try {
+      fs.writeFileSync(dest, bytes, { flag: "wx" });
+      return dest;
+    } catch (err) {
+      if (err.code !== "EEXIST") throw err;
+    }
+  }
+}
+
+const RESULTS = [".pdf", ".docx", ".xlsx", ".pptx", ".md", ".zip", ".jpg", ".png"];  // all the tools make; opening anything else is refused
+let savedPath = "";  // the last result saved from the window: the page never names a path to open
+ipcMain.handle("warqly:result", async (_e, action, source, name, bytes) => {
+  if (bytes) {
+    name = path.basename(String(name));
+    if (!RESULTS.includes(extOf(name))) throw new Error("bad result");
+    const home = source ? path.dirname(source) : app.getPath("downloads");
+    if (action === "saveAs") {
+      const { filePath } = process.env.WARQLY_DOWNLOAD_DIR ? { filePath: path.join(process.env.WARQLY_DOWNLOAD_DIR, name) }  // tests
+        : await dialog.showSaveDialog(mainWindow, {
+          title: "حفظ الملف", defaultPath: path.join(home, name), filters: [{ name: extOf(name).slice(1).toUpperCase(), extensions: [extOf(name).slice(1)] }],
+        });
+      if (!filePath) return null;
+      fs.writeFileSync(filePath, bytes);
+      savedPath = filePath;
+    } else {
+      try {
+        savedPath = saveBeside(home, name, bytes);
+      } catch {  // a read-only folder, or a USB drive taken out
+        savedPath = saveBeside(app.getPath("downloads"), name, bytes);
+      }
+    }
+  }
+  if (!savedPath || !fs.existsSync(savedPath)) return null;
+  const opened = action === "open" && RESULTS.includes(extOf(savedPath)) && !(await shell.openPath(savedPath));
+  if (action !== "saveAs" && !opened) shell.showItemInFolder(savedPath);  // also when no app opens this type
+  return savedPath;
+});
 
 /** Runs a tool on the local engine and saves the result next to the first file. */
 async function quickRun(slug, files) {
@@ -381,17 +433,14 @@ async function quickRun(slug, files) {
     }
     if (state.status === "failed") throw new Error(state.error || "failed");
     const bytes = Buffer.from(await (await fetch(`${api}/tasks/${task.id}/download`)).arrayBuffer());
-    // Never overwrite: "name.pdf" → "name (2).pdf" if it already exists.
-    const dir = path.dirname(files[0]);
-    const { name, ext } = path.parse(state.output_name);
-    let dest = path.join(dir, name + ext);
-    for (let n = 2; fs.existsSync(dest); n++) dest = path.join(dir, `${name} (${n})${ext}`);
-    fs.writeFileSync(dest, bytes);
-    return dest;
+    return saveBeside(path.dirname(files[0]), state.output_name, bytes);
   } finally {
     fetch(`${api}/tasks/${task.id}`, { method: "DELETE" }).catch(() => {});
   }
 }
+
+/** A file name inside Arabic text: the name in its own direction, the extension always at its end (as FileName.tsx). */
+const isolate = (file) => { const { name, ext } = path.parse(file); return `\u2066\u2068${name}\u2069${ext}\u2069`; };
 
 /** Why a file failed, in a few words: the quick menu has room for little more. */
 const REASONS = {
@@ -414,7 +463,7 @@ async function handleQuick(tool, files) {
   files = files.filter((f) => quick.ext.includes(extOf(f)) && fs.existsSync(f));
   if (!files.length) return radialState("error", `هذا الملف لا يناسب «${[quick.label, quick.sub].filter(Boolean).join(" ")}»`);
   if (quick.open) {  // needs the user: open the tool with the files loaded
-    pendingFiles = files.map((f) => ({ name: path.basename(f), bytes: fs.readFileSync(f) }));
+    pendingFiles = files.map((f) => ({ path: f, name: path.basename(f), bytes: fs.readFileSync(f) }));
     radial.hide();
     return showMain(quick.slug);
   }
@@ -436,11 +485,11 @@ async function handleQuick(tool, files) {
   radial.busy = false;
   if (made.length) shell.showItemInFolder(made[0]);
   if (!failed.length) {
-    radialState("done", made.length === 1 ? path.basename(made[0]) : `اكتملت الملفات كلها: ${made.length}`);
+    radialState("done", made.length === 1 ? isolate(path.basename(made[0])) : `اكتملت الملفات كلها: ${made.length}`);
     return setTimeout(() => { if (!radial.busy) radial.hide(); }, 1400);
   }
   if (jobs.length === 1) return radialState("error", `تعذّر ${quick.doing}: ${failed[0].why}`);
-  const shown = failed.slice(0, 2).map(({ name, why }) => `\u2068${name}\u2069: ${why}`);  // isolates: names can be English
+  const shown = failed.slice(0, 2).map(({ name, why }) => `${isolate(name)}: ${why}`);
   if (failed.length > 2) shown.push(`وملفات أخرى: ${failed.length - 2}`);
   radialState("error", [`اكتمل ${made.length} من ${jobs.length}`, ...shown].join("\n"));
 }
@@ -489,22 +538,6 @@ app.whenReady().then(async () => {
   // The switches above don't cover a computer that reaches the internet through a proxy.
   session.defaultSession.setSpellCheckerEnabled(false);  // or Chromium fetches a dictionary
   await session.defaultSession.setProxy({ mode: "direct" });
-  // Downloads show the normal "Save as" dialog; automated tests can set a fixed folder.
-  let saveDir = app.getPath("downloads");
-  session.defaultSession.on("will-download", (_event, item) => {
-    const name = item.getFilename(), ext = extOf(name).slice(1);
-    if (process.env.WARQLY_DOWNLOAD_DIR) item.setSavePath(path.join(process.env.WARQLY_DOWNLOAD_DIR, name));
-    else item.setSaveDialogOptions({  // or the title is the file's internal blob: address
-      title: "حفظ الملف", defaultPath: path.join(saveDir, name), filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
-    });
-    item.once("done", (_e, state) => {
-      if (state !== "completed") return;
-      saveDir = path.dirname(item.getSavePath());
-      // Made on this computer, not downloaded: without this Word opens it in Protected View.
-      if (WIN) fs.rm(`${item.getSavePath()}:Zone.Identifier`, { force: true }, () => {});
-    });
-  });
-
   const quiet = process.argv.includes("--hidden");  // started with Windows: straight to the tray
   const splash = quiet ? null : showLoading();
   try {

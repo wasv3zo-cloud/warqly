@@ -105,7 +105,7 @@ const CASES = [
       if (setup) await setup(page);
       await page.waitForTimeout(300);
       await page.locator("[data-run]").click({ timeout: 5000 });
-      const done = page.getByRole("button", { name: "تنزيل" }), alert = page.locator("aside [role=alert]");
+      const done = page.getByRole("button", { name: "حفظ باسم" }), alert = page.locator("aside [role=alert]");
       await done.or(alert).first().waitFor({ timeout: 120000 });
       if (await alert.count()) throw new Error(await alert.innerText());
       const before = new Set(fs.readdirSync(out));
@@ -124,13 +124,59 @@ const CASES = [
       console.log("FAIL", slug, e.message.split("\n")[0]);
     }
   }
+  if (!process.env.ONLY) {  // "Open" saves beside the original once, never over it, and the next tool keeps to that folder
+    const desk = fs.mkdtempSync(path.join(require("os").tmpdir(), "مجلد "));
+    const mine = path.join(desk, "تقرير 50%.pdf"), taken = path.join(desk, "تقرير 50%_compressed.pdf");
+    fs.copyFileSync(f("04.pdf")[0], mine);
+    fs.writeFileSync(taken, "mine");
+    await app.evaluate(({ shell }) => {
+      global.calls = [];
+      shell.openPath = async (p) => { global.calls.push(["open", p]); return ""; };
+      shell.showItemInFolder = (p) => { global.calls.push(["show", p]); };
+    });
+    const press = (name) => page.getByRole("button", { name }).click();
+    await page.goto(`${origin}/ar/compress-pdf/`);
+    await page.locator('input[type="file"]').first().setInputFiles(mine);
+    await page.locator("[data-run]").click();
+    await press("فتح الملف"); await page.waitForTimeout(400);
+    await press("عرض في المجلد"); await page.waitForTimeout(400);
+    const made = path.join(desk, "تقرير 50%_compressed (2).pdf");
+    const calls = await app.evaluate(() => global.calls);
+    if (JSON.stringify(calls) !== JSON.stringify([["open", made], ["show", made]])) errors.push(`open and show: ${JSON.stringify(calls)}`);
+    if (fs.readFileSync(taken, "utf8") !== "mine" || fs.readdirSync(desk).length !== 3) errors.push(`beside the original: ${fs.readdirSync(desk)}`);
+    if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, "done.png") });
+    await page.getByRole("link", { name: "حماية PDF" }).click();
+    await page.locator('aside input[type="password"]').first().waitFor();
+    for (const box of await page.locator('aside input[type="password"]').all()) await box.fill("1234");
+    await page.locator("[data-run]").click();
+    await press("عرض في المجلد"); await page.waitForTimeout(400);
+    if (fs.readdirSync(desk).length !== 4) errors.push(`second tool: ${fs.readdirSync(desk)}`);
+
+    fs.rmSync(desk, { recursive: true });
+  }
+  if (!process.env.ONLY) {  // files are put in order by dragging, by the arrows too
+    await page.goto(`${origin}/ar/merge-pdf/`);
+    await page.locator('input[type="file"]').first().setInputFiles(f("04.pdf", "05.pdf", "06.pdf"));
+    await page.waitForTimeout(1200);
+    const cards = page.locator("li[draggable=true]");
+    const order = async () => (await cards.locator("bdi[title]").evaluateAll((l) => l.map((e) => e.title))).join(" ");
+    const middle = async (i, dx) => { const b = await cards.nth(i).locator(".sheet").boundingBox(); return [b.x + b.width / 2 + dx, b.y + b.height / 2]; };
+    await page.mouse.move(...await middle(0, 0)); await page.mouse.down();
+    await page.mouse.move(...await middle(1, 20), { steps: 6 }); await page.mouse.move(...await middle(2, -40), { steps: 6 });
+    if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, "drag.png") });
+    if (await page.locator("[data-gap]").count() !== 1) errors.push("no mark where the file would land");
+    await page.mouse.up(); await page.waitForTimeout(200);
+    if (await order() !== "05.pdf 06.pdf 04.pdf") errors.push(`dragged: ${await order()}`);
+    await cards.nth(2).getByRole("button", { name: "تحريك للأعلى" }).click();
+    if (await order() !== "05.pdf 04.pdf 06.pdf") errors.push(`arrow: ${await order()}`);
+  }
   if (!process.env.ONLY) {  // a locked file among good ones: an error that names it, not an empty PDF
     await page.goto(`${origin}/ar/compress-pdf/`);
     await page.locator('input[type="file"]').first().setInputFiles(f("04.pdf", "10.pdf", "05.pdf"));
     await page.waitForTimeout(1500);
     await page.locator("[data-run]").click();
     const told = await page.locator("aside [role=alert]").innerText({ timeout: 30000 }).catch(() => "nothing");
-    if (!/محمي بكلمة مرور/.test(told) || !told.includes("10.pdf") || /0[45]\.pdf/.test(told)) errors.push(`locked file: ${told}`);
+    if (!/محمي بكلمة مرور/.test(told) || (await page.locator("aside [role=alert] bdi[title]").evaluateAll((l) => l.map((e) => e.title))).join() !== "10.pdf") errors.push(`locked file: ${told}`);
   }
   if (!process.env.ONLY) {  // a saved workflow survives a new page, without its password
     const kept = fs.readFileSync(path.join(out, ".profile", "workflows.json"), "utf8");

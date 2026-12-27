@@ -33,19 +33,19 @@ export default async function Home({ params }: { params: Promise<{ locale: Local
   const t = getDict(locale);
   return (
     <div className="mx-auto max-w-6xl">
-      <section className="grid items-center gap-10 pb-16 pt-6 md:grid-cols-[1.15fr_1fr]">
+      <section className="grid items-center gap-10 pb-10 md:grid-cols-[1.15fr_1fr]">
         <div>
           <h1 className="font-display text-hero font-bold text-ink">{t.tagline}</h1>
           <p className="mt-5 max-w-[34ch] text-lg leading-[1.9] text-muted">{t.heroSub}</p>
         </div>
         <HomeDesk locale={locale} />
       </section>
-      <section aria-labelledby="formats" className="pb-14">
+      <section aria-labelledby="formats" className="pb-7">
         <h2 id="formats" className="sr-only">{locale === "ar" ? "خدمات Word وPowerPoint وExcel" : "Word, PowerPoint and Excel"}</h2>
         <ul className="grid gap-4 sm:grid-cols-3">
           {formats.map((f) => (
-            <li key={f.id} className="sheet p-5">
-              <h3 className="font-display text-lg text-ink-soft">
+            <li key={f.id} className="sheet px-5 py-4">
+              <h3 className="text-lg font-semibold text-ink-soft">
                 {locale === "ar" ? `خدمات ${f.name}` : `${f.name} tools`}
               </h3>
               <ul className="mt-2">
@@ -65,7 +65,7 @@ export default async function Home({ params }: { params: Promise<{ locale: Local
       <div className="grid gap-x-12 gap-y-10 md:grid-cols-3">
         {groups.map((g) => (
           <section key={g.id} aria-labelledby={`g-${g.id}`}>
-            <h2 id={`g-${g.id}`} className="border-b border-rule pb-3 font-display text-xl text-ink-soft">{g[locale]}</h2>
+            <h2 id={`g-${g.id}`} className="border-b border-rule pb-2 text-xl font-semibold text-ink-soft">{g[locale]}</h2>
             <ul className="mt-2">
               {tools.filter((tool) => g.categories.includes(tool.category)).map((tool) => (
                 <li key={tool.slug}>

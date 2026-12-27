@@ -19,6 +19,7 @@ const until = async (what, test) => { for (let i = 0; i < 150; i++) { const v = 
   const app = await electron.launch({ executablePath: process.env.ELECTRON, args: [...args, "--hidden"], env: { ...process.env, WARQLY_KEEP_MS: "1500" } });
   const menu = await until("quick menu page", () => app.windows().find((w) => w.url().endsWith("radial.html")));
   const labels = (sel) => menu.locator(sel).evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+  const shown = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith("radial.html")).isVisible());
   await wait(1000);
 
   // Two PDFs selected → one menu on both; every type can be made from a PDF.
@@ -37,8 +38,8 @@ const until = async (what, test) => { for (let i = 0; i < 150; i++) { const v = 
   await until("menu on a Word file", async () => (await menu.locator("#count").textContent()) === "ملف واحد");
   assert.deepEqual(await labels(".cat"), ["Word"]);
   await wait(600);
-  assert.deepEqual(await labels(".svc"), ["Word إلى PDF"]);
-  await menu.locator(".svc").dispatchEvent("click");
+  assert.deepEqual(await labels(".svc"), ["Word إلى PDF", "كل الأدوات…"]);
+  await menu.locator(".svc").first().dispatchEvent("click");
   await until("PDF beside the Word file", () => fs.existsSync(path.join(work, "خطاب.pdf")));
   console.log("ok   Word file to PDF");
   await wait(2500);
@@ -53,30 +54,57 @@ const until = async (what, test) => { for (let i = 0; i < 150; i++) { const v = 
   await menu.locator('.svc[aria-label="PDF إلى Word"]').dispatchEvent("click");
   await until("a report on five files", async () => /^اكتمل 3 من 5/.test(await menu.locator("#msg").textContent()));
   const report = await menu.locator("#msg").textContent();
-  assert.match(report, /مقفل\.pdf\u2069: محمي بكلمة مرور/);
-  assert.match(report, /تالف\.pdf\u2069: /);
+  assert.match(report, /مقفل\u2069\.pdf\u2069: محمي بكلمة مرور/);
+  assert.match(report, /تالف\u2069\.pdf\u2069: /);
   for (const n of ["خصم 50%.docx", "عقد 3.docx", "عقد 4.docx"]) assert.ok(fs.existsSync(path.join(work, n)), n);
   if (process.env.SHOT) await menu.screenshot({ path: process.env.SHOT, omitBackground: true });
   console.log("ok   five files one by one, with a reason for each that failed");
   await wait(1000);
 
   // Opened on nothing (desktop right-click) → everything.
+  await menu.keyboard.press("Escape");
+  await until("closed by Escape", async () => !(await shown()));
   again("--radial");
-  await until("full menu", async () => (await labels(".cat")).length === 4);
+  await until("full menu", async () => (await shown()) && (await menu.locator("#count").textContent()) === "");
   await menu.locator(".cat").first().dispatchEvent("click");
   await wait(600);
-  assert.equal((await labels(".svc")).length, 8);
+  assert.deepEqual(await labels(".svc"), ["دمج", "ضغط", "تقسيم", "توقيع", "OCR نص قابل للبحث", "إلى صور", "كل الأدوات…"]);
+
+  // A quick move outwards across a neighbouring type doesn't switch to it; resting on it does. The words stay level.
+  const on = () => menu.locator(".cat.on").getAttribute("aria-label");
+  const at = (r, deg) => [230 + r * Math.cos(deg * Math.PI / 180), 230 + r * Math.sin(deg * Math.PI / 180)];
+  await menu.mouse.move(...at(60, -90)); await menu.mouse.move(...at(75, -60), { steps: 3 });
+  await menu.mouse.move(...at(105, -35), { steps: 3 }); await menu.mouse.move(...at(150, -30), { steps: 2 });
+  await wait(500);
+  assert.equal(await on(), "PDF");
+  await menu.mouse.move(...at(90, 0), { steps: 3 }); await wait(500);
+  assert.equal(await on(), "Word");
+  assert.equal(await menu.locator(".svc").first().evaluate((e) => getComputedStyle(e).transform), "none");
+  await menu.mouse.click(8, 8);  // an empty corner of its window
+  await until("closed by a click outside", async () => !(await shown()));
+  console.log("ok   six services and the rest; aiming across a type; closing");
+
   // "Sign" on a file opens the main window with the file loaded.
   again("--quick", "menu", file("04.pdf", "للتوقيع.pdf"));
   await until("menu on one file", async () => (await menu.locator("#count").textContent()) === "ملف واحد");
-  await menu.locator(".cat").first().dispatchEvent("click");
-  await wait(600);
+  await wait(600);  // its services are already open
+  assert.deepEqual(await labels(".svc"), ["ضغط", "تقسيم", "توقيع", "OCR نص قابل للبحث", "إلى صور", "حماية", "كل الأدوات…"]);
   await menu.locator('.svc[aria-label="توقيع"]').dispatchEvent("click");
   const mainPage = () => app.windows().find((w) => w.url().startsWith("http"));
   const main = await until("main window, made only now", mainPage);
   await until("signing page", () => main.url().includes("sign-pdf"));
   await main.locator("[data-run]").waitFor();
   console.log("ok   sign opens with the file loaded");
+
+  // "All tools…" opens the home page, which asks what to do with that file.
+  again("--quick", "menu", file("04.pdf", "للاختيار.pdf"));
+  await wait(2000);
+  await menu.locator('.svc[aria-label="كل الأدوات…"]').dispatchEvent("click");
+  await main.getByText("ماذا تريد أن تفعل بهذا الملف؟").waitFor();
+  assert.equal(await main.locator("bdi[title]").getAttribute("title"), "للاختيار.pdf");
+  assert.ok(await main.getByRole("link", { name: "تدوير PDF" }).count());
+  if (process.env.SHOTS) await main.screenshot({ path: path.join(process.env.SHOTS, "all.png") });
+  console.log("ok   all tools, with the file loaded");
 
   // Closed, the window gives its memory back; opening it again works.
   const count = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);

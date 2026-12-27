@@ -11,7 +11,7 @@ export default async function Privacy({ params }: { params: Promise<{ locale: Lo
   const t = getDict(locale);
   return (
     <article className="sheet mx-auto max-w-2xl px-8 py-10">
-      <h1 className="mb-6 font-display text-3xl font-bold">{t.privacyTitle}</h1>
+      <h1 className="mb-6 text-3xl font-bold">{t.privacyTitle}</h1>
       <div className="max-w-[62ch] space-y-4 leading-loose text-ink-soft">
         {t.privacyBody.map((p) => <p key={p}>{p}</p>)}
       </div>

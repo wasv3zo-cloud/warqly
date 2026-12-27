@@ -4,10 +4,11 @@
  * lists only the tools that accept all of them; picking one hands the files over.
  */
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Locale } from "@/lib/i18n";
-import { setHandoff } from "@/lib/pdf/browser";
+import { setHandoff, takeGiven } from "@/lib/pdf/browser";
 import { extensionsOf, tools } from "@/lib/tools";
+import { FileName } from "./FileName";
 import { ToolIcon } from "./ToolIcon";
 
 const text = {
@@ -30,6 +31,7 @@ export function HomeDesk({ locale }: { locale: Locale }) {
   const [over, setOver] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { takeGiven().then((given) => { if (given.length) setFiles(given); }); }, []); // "All tools…" in the quick menu
   const take = (list: FileList | null) => { if (list?.length) setFiles(Array.from(list)); };
 
   if (files.length) {
@@ -39,8 +41,10 @@ export function HomeDesk({ locale }: { locale: Locale }) {
       .sort((a, b) => Number(b.minFiles > 1) - Number(a.minFiles > 1)); // merge first when several files
     return (
       <div className="sheet p-6 sm:p-8" aria-live="polite">
-        <p className="font-display text-2xl">{L.ask(files.length)}</p>
-        <p className="mt-1 truncate text-sm text-muted" dir="auto">{files.map((f) => f.name).join("، ")}</p>
+        <p className="text-2xl font-semibold">{L.ask(files.length)}</p>
+        <p className="mt-1 flex flex-wrap gap-x-4 text-sm text-muted">
+          {files.slice(0, 6).map((f, i) => <FileName key={i} name={f.name} />)}{files.length > 6 && <span>…</span>}
+        </p>
         {fits.length === 0 ? (
           <p className="mt-6 text-danger">{L.none}</p>
         ) : (
@@ -64,9 +68,9 @@ export function HomeDesk({ locale }: { locale: Locale }) {
   return (
     <div onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
       onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files); }}
-      className="flex flex-col items-center py-4">
+      className="flex flex-col items-center pt-4">
       <input ref={inputRef} type="file" hidden multiple accept={accept} onChange={(e) => take(e.target.files)} />
-      <div className="stack relative h-[260px] w-[210px]" data-over={over}>
+      <div className="stack relative h-[240px] w-[194px]" data-over={over}>
         <span className="sheet absolute inset-0 rotate-[-4deg]" aria-hidden />
         <span className="sheet absolute inset-0 rotate-[3deg]" aria-hidden />
         <span className="sheet absolute inset-0 flex">
@@ -75,7 +79,7 @@ export function HomeDesk({ locale }: { locale: Locale }) {
             <svg viewBox="0 0 24 24" className="h-9 w-9 text-accent" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" aria-hidden>
               <path d="M12 15V5 M8 9l4-4 4 4 M5 15v3.5h14V15" />
             </svg>
-            <span className="font-display text-lg leading-snug">{L.drop}</span>
+            <span className="text-lg font-semibold leading-snug">{L.drop}</span>
             <span className="text-sm text-muted">{L.or} <span className="text-accent underline underline-offset-4">{L.pick}</span></span>
           </button>
         </span>
