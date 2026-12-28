@@ -32,7 +32,8 @@ def cleaned(im: Image.Image) -> Image.Image:
     im.thumbnail((CLEAN_SIDE, CLEAN_SIDE), Image.LANCZOS)
     # The paper alone: writing is closed over, while the edges of a shadow stay where they are. Dividing by it
     # evens the light out. The floor keeps a picture or a black heading from being taken for a deep shadow.
-    small = im.resize((max(1, im.width // 16), max(1, im.height // 16)), Image.BOX)
+    small = im.copy()
+    small.thumbnail((200, 200), Image.BOX)  # one size for every photo, so 9 below is always about a line of writing
     paper = small.filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.MinFilter(9)).filter(ImageFilter.GaussianBlur(2))
     floor = max(paper.convert("L").getextrema()) * 35 // 100
     paper = paper.point(lambda v: max(v, floor)).resize(im.size, Image.BICUBIC)

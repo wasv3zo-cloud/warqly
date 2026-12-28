@@ -559,7 +559,8 @@ def test_iphone_photos_and_turned_photos(client, tmp_path):
     run(client, "jpg-to-pdf", [("x.jpg", b"not a picture", "image/jpeg")], expect="failed")
 
 
-def test_a_hands_shadow_leaves_no_edge_and_a_black_heading_stays_dark():
+@pytest.mark.parametrize("size", [1, 2])
+def test_a_hands_shadow_leaves_no_edge_and_a_black_heading_stays_dark(size):
     from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
     from app.tools.images import cleaned
@@ -569,7 +570,8 @@ def test_a_hands_shadow_leaves_no_edge_and_a_black_heading_stays_dark():
     shadow = Image.new("L", page.size, 255)
     ImageDraw.Draw(shadow).rectangle((0, 1200, 800, 2200), fill=125)
     shadow = shadow.filter(ImageFilter.GaussianBlur(60))
-    page = cleaned(ImageChops.multiply(page, Image.merge("RGB", (shadow,) * 3)))
+    page = ImageChops.multiply(page, Image.merge("RGB", (shadow,) * 3)).resize((1600 // size, 2200 // size))
+    page = cleaned(page).resize((1600, 2200))
     assert min(min(page.getpixel((x, 1800))) for x in range(100, 1500, 20)) > 225, "the edge of the shadow is gone too"
     assert max(page.getpixel((800, 300))) < 160
 
