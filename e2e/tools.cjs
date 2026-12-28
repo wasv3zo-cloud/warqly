@@ -209,7 +209,7 @@ const CASES = [
     await page.locator("[data-go]").click();
     await page.locator("[data-run]").waitFor();
     const all = async (names) => { await drop(...names); const out = []; for (const v of await verb.locator("option").allInnerTexts()) out.push(v); return out; };
-    if ((await all(["04.pdf"])).length !== 24) errors.push(`verbs for a PDF: ${(await all(["04.pdf"])).length}`);
+    if ((await all(["04.pdf"])).length !== 23) errors.push(`verbs for a PDF: ${(await all(["04.pdf"])).length}`);
     if ((await all(["office.docx"])).join() !== "حوّل,نفّذ عدة خطوات على") errors.push(`verbs for Word: ${await all(["office.docx"])}`);
     // Pinned tools stay after a new start of the page; search finds a tool as people type it.
     await page.goto(`${origin}/ar/`);

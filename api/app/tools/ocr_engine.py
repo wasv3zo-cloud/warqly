@@ -13,6 +13,9 @@ from .base import ToolUserError, find_program, run_command, run_program
 
 # Codes the user can pick in the UI → Tesseract language strings.
 LANGS = {"ara": "ara", "eng": "eng", "ara+eng": "ara+eng"}
+# Tesseract takes the dots of Arabic letters for noise and drops whole lines, without a word:
+# https://github.com/tesseract-ocr/tesseract/issues/4582
+READ = ["--psm", "3", "-c", "textord_noise_rejrows=0"]
 
 
 def tesseract() -> str | None:
@@ -72,7 +75,7 @@ def check_languages(lang: str) -> str:
 
 def page_to_pdf(image: Path, lang: str, text_only: bool = False) -> Path:
     """OCRs one page image into a single-page PDF: the original image plus an invisible text layer, or that layer alone."""
-    run_command([tesseract(), image.name, image.stem, "-l", lang, "--psm", "3",
+    run_command([tesseract(), image.name, image.stem, "-l", lang, *READ,
                  *(["-c", "textonly_pdf=1"] if text_only else []), "pdf"], timeout=180, **_place(image.parent))
     return image.with_suffix(".pdf")
 
@@ -80,7 +83,7 @@ def page_to_pdf(image: Path, lang: str, text_only: bool = False) -> Path:
 def page_to_text(image: Path, lang: str) -> str:
     """OCRs one page image to plain text (Tesseract already returns Arabic in logical order)."""
     try:
-        out = run_program([tesseract(), image.name, "stdout", "-l", lang, "--psm", "3"], timeout=180, **_place(image.parent))
+        out = run_program([tesseract(), image.name, "stdout", "-l", lang, *READ], timeout=180, **_place(image.parent))
     except subprocess.TimeoutExpired as exc:
         raise ToolUserError("timeout") from exc
     return out.decode("utf-8", errors="replace")

@@ -55,7 +55,6 @@ const ROWS: Row[] = [
   { ar: ["عبّئ نموذج", ""], en: ["Fill in the form", ""], to: [["fill-form"]] },
   { ar: ["أنشئ نموذجًا من", "ملف"], en: ["Make a form from", ""], to: [["create-form"]] },
   { ar: ["أصلح", "ملف"], en: ["Repair", ""], to: [["repair-pdf"]] },
-  { ar: ["أصلح النص المكسور في", "ملف"], en: ["Repair text that won't copy in", ""], to: [["ocr-pdf", "", "", { repairText: true }]] },
   { ar: ["نفّذ عدة خطوات على", "ملف"], en: ["Run several steps on", ""], to: [["workflow"]] },
 ];
 

@@ -559,6 +559,21 @@ def test_iphone_photos_and_turned_photos(client, tmp_path):
     run(client, "jpg-to-pdf", [("x.jpg", b"not a picture", "image/jpeg")], expect="failed")
 
 
+def test_a_hands_shadow_leaves_no_edge_and_a_black_heading_stays_dark():
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+    from app.tools.images import cleaned
+
+    page = Image.new("RGB", (1600, 2200), (214, 208, 196))
+    ImageDraw.Draw(page).rectangle((100, 100, 1500, 500), fill=(30, 30, 34))
+    shadow = Image.new("L", page.size, 255)
+    ImageDraw.Draw(shadow).rectangle((0, 1200, 800, 2200), fill=125)
+    shadow = shadow.filter(ImageFilter.GaussianBlur(60))
+    page = cleaned(ImageChops.multiply(page, Image.merge("RGB", (shadow,) * 3)))
+    assert min(min(page.getpixel((x, 1800))) for x in range(100, 1500, 20)) > 225, "the edge of the shadow is gone too"
+    assert max(page.getpixel((800, 300))) < 160
+
+
 @pytest.mark.parametrize("rtl", [True, False])
 def test_handout_puts_the_first_slide_where_reading_starts(client, rtl):
     slides = pymupdf.open()

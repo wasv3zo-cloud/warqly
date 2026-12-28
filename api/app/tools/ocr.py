@@ -8,7 +8,8 @@ original quality.
 
 `repair` is for text that looks right but copies as rubbish, common in Arabic
 files: the letters of those pages become drawings that look the same, and the
-text Tesseract reads from them goes on top.
+text Tesseract reads from them goes on top. The page does not offer it yet: it
+has only been tried on files made for the test, not on real broken ones.
 """
 from __future__ import annotations
 

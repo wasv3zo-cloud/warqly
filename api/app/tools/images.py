@@ -30,9 +30,12 @@ def cleaned(im: Image.Image) -> Image.Image:
     """White paper, without the shadow of the hand or the lamp. Colours stay, and so does faint pencil."""
     im = im.convert("RGB")
     im.thumbnail((CLEAN_SIDE, CLEAN_SIDE), Image.LANCZOS)
-    # The paper alone: the brightest spot around each point, smoothed. Dividing by it evens the light out.
+    # The paper alone: writing is closed over, while the edges of a shadow stay where they are. Dividing by it
+    # evens the light out. The floor keeps a picture or a black heading from being taken for a deep shadow.
     small = im.resize((max(1, im.width // 16), max(1, im.height // 16)), Image.BOX)
-    paper = small.filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.GaussianBlur(8)).resize(im.size, Image.BICUBIC)
+    paper = small.filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.MinFilter(9)).filter(ImageFilter.GaussianBlur(2))
+    floor = max(paper.convert("L").getextrema()) * 35 // 100
+    paper = paper.point(lambda v: max(v, floor)).resize(im.size, Image.BICUBIC)
     even = lambda ops: ops["ink"] * 255 / ops["max"](ops["paper"], 1)
     bands = [ImageMath.lambda_eval(even, ink=a, paper=b).convert("L") for a, b in zip(im.split(), paper.split())]
     dark, white = 30, 247  # whiter than 247 of 255 is paper; lower would wipe light pencil

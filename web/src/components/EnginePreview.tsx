@@ -76,11 +76,12 @@ export function HandoutSheet({ file, pages, options, locale }: { file: File; pag
   const each = { four: 4, "two-lines": 2, "three-lines": 3 }[options.layout]!;
   return (
     <figure data-sheet className="flex flex-col items-center gap-4">
+      {/* above the sheet, so it is seen without scrolling */}
+      {pages !== null && <figcaption><b>{L.slides(pages)}</b> {L.on} <span className={marked}>{L.sheets(Math.ceil(pages / each))}</span></figcaption>}
       {sheet?.url
         // eslint-disable-next-line @next/next/no-img-element
         ? <img src={sheet.url} alt={L.sheet} className="block max-h-[560px] max-w-full rounded-[3px] shadow-lift" />
         : <div className="sheet h-[440px] w-full max-w-[620px] animate-pulse" aria-busy />}
-      {pages !== null && <figcaption><b>{L.slides(pages)}</b> {L.on} <span className={marked}>{L.sheets(Math.ceil(pages / each))}</span></figcaption>}
     </figure>
   );
 }

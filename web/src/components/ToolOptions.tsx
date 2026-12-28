@@ -24,7 +24,6 @@ export interface UiOptions {
   clean: boolean;
   layout: "four" | "two-lines" | "three-lines";
   rtl: boolean;
-  repairText: boolean;
   wmText: string;
   opacity: number;
   diagonal: boolean;
@@ -58,7 +57,6 @@ export const defaultOptions = (locale: Locale): UiOptions => ({
   clean: false,
   layout: "four",
   rtl: locale === "ar",
-  repairText: false,
   wmText: locale === "ar" ? "سري" : "CONFIDENTIAL",
   opacity: 0.2,
   diagonal: true,
@@ -95,7 +93,7 @@ export async function toProcessorOptions(slug: ToolSlug, o: UiOptions): Promise<
     case "compress-pdf": return o.compressMode === "target" ? { level: o.level, targetMb: o.targetMb } : { level: o.level };
     case "protect-pdf":
     case "unlock-pdf": return { password: o.password };
-    case "ocr-pdf": return { lang: o.ocrLang, repair: o.repairText };
+    case "ocr-pdf": return { lang: o.ocrLang };
     case "pdf-to-markdown":
     case "pdf-to-word": return { ocr: o.ocrMode, lang: o.ocrLang };
     case "pdf-to-jpg": return { dpi: o.dpi, format: o.imageFormat };
@@ -130,8 +128,6 @@ const labels = {
     layout: "في كل صفحة", four: "4 شرائح", twoLines: "شريحتان مع سطور", threeLines: "3 شرائح مع سطور",
     layoutHelp: { four: "توفّر الورق.", "two-lines": "أوضح خط، وتحت كل شريحة سطور فارغة تكتب فيها بيدك.", "three-lines": "السطور الفارغة بجانب الشرائح، والخط أصغر." },
     order: "تبدأ القراءة", fromRight: "من اليمين", fromLeft: "من اليسار",
-    written: "الصفحات التي فيها نص", leave: "اتركها", mend: "أصلح نصها",
-    mendHelp: "اختر الإصلاح إذا كان نص الملف يُنسخ رموزًا غريبة أو لا يجده البحث. يبقى شكل الصفحة كما هو، وقد تُقرأ بعض الكلمات خطأ.",
     diagonal: "مائل على الصفحة", none: "بلا", small: "صغير", large: "كبير",
     level: "مستوى الضغط", extreme: "أقصى ضغط", recommended: "موصى به", low: "جودة عالية",
     levelHelp: { extreme: "أصغر حجم، وجودة صور أقل.", recommended: "توازن جيد بين الحجم والجودة.", low: "ضغط خفيف وجودة طباعة." },
@@ -161,8 +157,6 @@ const labels = {
     layout: "On each page", four: "4 slides", twoLines: "2 slides with lines", threeLines: "3 slides with lines",
     layoutHelp: { four: "Saves paper.", "two-lines": "The largest text, with lines for notes under each slide.", "three-lines": "Lines beside the slides; the text is smaller." },
     order: "Reading starts", fromRight: "From the right", fromLeft: "From the left",
-    written: "Pages with text", leave: "Leave them", mend: "Repair the text",
-    mendHelp: "Choose repair if the text copies as strange symbols or search can't find it. The page looks the same; a few words may be misread.",
     diagonal: "Diagonal across page", none: "None", small: "Small", large: "Large",
     level: "Compression", extreme: "Extreme", recommended: "Recommended", low: "High quality",
     levelHelp: { extreme: "Smallest file, lower image quality.", recommended: "Good balance of size and quality.", low: "Light compression, print quality." },
@@ -450,10 +444,7 @@ export function ToolOptions({ slug, value, onChange, locale, t }: {
             <Segmented value={value.ocrLang} onChange={(v) => set("ocrLang", v)}
               items={[{ value: "ara", label: L.ar }, { value: "ara+eng", label: L.both }, { value: "eng", label: L.en }]} />
           </Field>
-          <Field label={L.written} help={value.repairText ? L.mendHelp : L.ocrHelp}>
-            <Segmented value={value.repairText ? "mend" : "leave"} onChange={(v) => set("repairText", v === "mend")}
-              items={[{ value: "leave", label: L.leave }, { value: "mend", label: L.mend }]} />
-          </Field>
+          <p className="text-xs leading-relaxed text-muted">{L.ocrHelp}</p>
         </div>
       );
     case "pdf-to-markdown":

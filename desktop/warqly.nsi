@@ -38,6 +38,7 @@ Var ART       ; the picture drawn for this scale
 Var TITLE
 Var BODY
 Var STRONG
+Var SMALL
 Var DLG
 Var PICTURE
 Var FIRST     ; the controls of the first view, hidden when the folder is being chosen
@@ -132,6 +133,7 @@ Function Window
   CreateFont $TITLE "IBM Plex Sans Arabic" 19 700
   CreateFont $STRONG "IBM Plex Sans Arabic" 14 700
   CreateFont $BODY "IBM Plex Sans Arabic" 11 400
+  CreateFont $SMALL "IBM Plex Sans Arabic" 9 400
   File installer\*.bmp
   StrCpy $ART 100
   ${If} $DPI >= 120
@@ -197,13 +199,13 @@ Function Start
   IntOp $1 $1 / 10240
   IntOp $1 $1 * 10
   !insertmacro ITEM $FIRST Label 272 52 310 44 "أدوات PDF على جهازك" $TITLE ${INK} ${PAPER}
-  !insertmacro ITEM $FIRST2 Label 272 98 310 26 "$1 ميجابايت، لأن كل الأدوات تعمل دون إنترنت." $BODY ${MUTED} ${PAPER}
+  !insertmacro ITEM $FIRST2 Label 272 98 310 26 "يشغل $1 ميجابايت بعد التثبيت، ليعمل دون إنترنت." $BODY ${MUTED} ${PAPER}
   !insertmacro BUTTON $FIRST3 $FIRST5 272 142 132 48 "ثبّت" $STRONG FFFFFF ${ACCENT} Next
   !insertmacro ITEM $FIRST4 Link 272 204 96 28 "تغيير المجلد" $BODY ${ACCENT} ${PAPER}
   ${NSD_OnClick} $FIRST4 ChooseFolder
 
   !insertmacro ITEM $HEAD Label 272 52 310 44 "أين نثبّته؟" $TITLE ${INK} ${PAPER}
-  !insertmacro ITEM $PATH Text 272 104 310 34 "$INSTDIR" $BODY ${INK} FFFFFF
+  !insertmacro ITEM $PATH Text 272 104 310 30 "$INSTDIR" $SMALL ${INK} FFFFFF
   System::Call 'user32::GetWindowLong(p $PATH, i -20) i .r0'
   IntOp $0 $0 & 0xFFBF8FFF  ; a path reads from the left
   System::Call 'user32::SetWindowLong(p $PATH, i -20, i r0)'
@@ -323,13 +325,46 @@ Function Installing
   SendMessage $BAR 0x2001 0 0xE4E8E2  ; PBM_SETBKCOLOR E2E8E4
 FunctionEnd
 
+; While files are being written the window can't be closed; this gives its X back.
+!macro CANCLOSE
+  GetDlgItem $0 $HWNDPARENT 2
+  EnableWindow $0 1
+  System::Call 'user32::GetSystemMenu(p $HWNDPARENT, i 0) p .r0'
+  System::Call 'user32::EnableMenuItem(p r0, i 0xF060, i 0)'
+!macroend
+
 ; How much has been copied, and what comes now. Windows' own bar counts files, and stood still through the
 ; large ones, so this one goes by size: PERCENT is each part's place among the app's 700 MB.
+; If a part can't be written, it can be tried again, or the window says that the install is not complete.
+!macro WRITTEN PART
+  ${If} ${Errors}
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION|MB_RTLREADING|MB_RIGHT "تعذّرت كتابة بعض الملفات. أغلق ورقلي وأي برنامج يستعمل مجلده، وتأكد من المساحة، ثم أعد المحاولة." /SD IDCANCEL IDRETRY part${PART}
+    ${IfNot} ${Silent}
+      SendMessage $HEAD ${WM_SETTEXT} 0 "STR:لم يكتمل التثبيت"
+      SendMessage $NOTE ${WM_SETTEXT} 0 "STR:أغلق النافذة، ثم افتح ملف التثبيت مرة أخرى."
+      ShowWindow $BAR 0
+      !insertmacro CANCLOSE
+    ${EndIf}
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+!macroend
 !macro STEP PERCENT NOW
+  !ifdef PART
+    !insertmacro WRITTEN ${PART}
+    !undef PART
+  !endif
+  !define PART ${PERCENT}
+  part${PERCENT}:
+  ClearErrors
   ${IfNot} ${Silent}
     SendMessage $BAR 0x402 ${PERCENT} 0  ; PBM_SETPOS
     SendMessage $HEAD ${WM_SETTEXT} 0 "STR:جارٍ التثبيت… ${PERCENT}%"
-    SendMessage $NOTE ${WM_SETTEXT} 0 "STR:${NOW} قد يستغرق دقيقة."
+    !if ${PERCENT} < 98
+      SendMessage $NOTE ${WM_SETTEXT} 0 "STR:${NOW} قد يستغرق دقيقة."
+    !else
+      SendMessage $NOTE ${WM_SETTEXT} 0 "STR:${NOW}"
+    !endif
   ${EndIf}
 !macroend
 
@@ -339,8 +374,7 @@ Function Done
   !insertmacro ITEM $0 Label 272 106 310 26 "انقر أي ملف PDF بالزر الأيمن واختر «ورقلي»." $BODY ${MUTED} ${PAPER}
   !insertmacro BUTTON $FIRST3 $FIRST5 272 152 160 48 "افتح ورقلي" $STRONG FFFFFF ${ACCENT} Next
   ${NSD_SetFocus} $FIRST3
-  GetDlgItem $0 $HWNDPARENT 2  ; the window's own X closes without opening the app
-  EnableWindow $0 1
+  !insertmacro CANCLOSE  ; closes without opening the app
   nsDialogs::Show
 FunctionEnd
 
@@ -470,6 +504,7 @@ Section "Install"
     WriteRegStr HKCU "${RUN}" "electron.app.Warqly" '"$INSTDIR\Warqly.exe" --hidden'
     DeleteRegValue HKCU "${RUN}" "electron.app.Waraqa"
   !insertmacro CLEAN "$INSTDIR"
+  SetOverwrite try  ; a file that can't be written is told by WRITTEN, not by Windows' own question
   !insertmacro STEP 0 "نسخ الواجهة."
   SetOutPath "$INSTDIR\resources"
   File "${SRC}\resources\*.*"
