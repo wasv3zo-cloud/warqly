@@ -17,7 +17,7 @@ export interface SavedWorkflow { name: string; steps: { slug: ToolSlug; options:
 
 /** Give back a PDF, so another step can follow. */
 export const MIDDLE: ToolSlug[] = ["merge-pdf", "unlock-pdf", "repair-pdf", "rotate-pdf", "crop-pdf", "remove-pages", "extract-pages",
-  "ocr-pdf", "redact-pdf", "watermark", "page-numbers", "compress-pdf"];
+  "ocr-pdf", "redact-pdf", "watermark", "page-numbers", "slides-handout", "compress-pdf"];
 /** Nothing can follow these: they give another format, several files, or a locked one. */
 export const LAST: ToolSlug[] = ["protect-pdf", "split-pdf", "pdf-to-word", "pdf-to-excel", "pdf-to-pptx", "pdf-to-jpg", "pdf-to-markdown", "pdf-to-pdfa"];
 
@@ -51,7 +51,7 @@ export async function runWorkflow(files: File[], steps: Step[], signal: AbortSig
   for (const f of files) {
     const ext = extension(f.name);
     current.push(ext === ".pdf" ? f
-      : /^\.(jpe?g|png)$/.test(ext) ? await runOne("jpg-to-pdf", [f], { pageSize: "a4", margin: 20 }, signal)
+      : /^\.(jpe?g|png|hei[cf])$/.test(ext) ? await runOne("jpg-to-pdf", [f], { pageSize: "a4", margin: 20 }, signal)
       : await runOne("office-to-pdf", [f], {}, signal));
   }
   for (const [i, step] of steps.entries()) {

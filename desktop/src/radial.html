@@ -20,7 +20,7 @@
   .cat { opacity:0; animation: fan .46s var(--ease) both; animation-delay: calc(var(--i) * 55ms + 60ms); }
   .cat .bg { fill:var(--sheet); stroke:var(--line); stroke-width:1.5; transition: fill .2s, stroke .2s; }
   .cat .mark { transition: transform .3s var(--ease); }
-  .cat.on .mark { transform: translate(var(--dx), var(--dy)); }
+  .cat.on:not(:only-child) .mark { transform: translate(var(--dx), var(--dy)); }  /* a full ring stays put */
   .cat.on .bg { fill:var(--soft); stroke:var(--accent); }
   .cat text { font-size:14px; font-weight:700; fill:var(--ink); text-anchor:middle; }
   /* Outer ring: services unfold from their type, the nearest first. */

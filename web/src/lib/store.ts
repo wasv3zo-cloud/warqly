@@ -1,5 +1,5 @@
 /** Small lists kept between starts. The desktop app writes them to its own folder: a page's storage is lost there, as its port changes. */
-export type Store = "workflows" | "pins";
+export type Store = "workflows" | "pins" | "seen";
 
 export async function loadList(name: Store): Promise<unknown[]> {
   try {

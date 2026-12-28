@@ -28,6 +28,7 @@ const marks: Record<ToolSlug, string> = {
   "pdf-to-pptx": "M9 10.5h6v4.5H9z M12 15v2",
   "pdf-to-pdfa": "M9.5 16.5l2.5-6 2.5 6 M10.4 14.5h3.2",
   workflow: "M9 10.5h2.5v2H9z M12.5 15H15v2h-2.5z M10.2 12.5V16h2.3",
+  "slides-handout": "M9 10h6v3H9z M9 15h6 M9 17h6",
   "create-form": "M9 10h6v2.2H9z M12 14v4 M10 16h4",
   "pdf-to-markdown": "M9 16v-5l2 2.5 2-2.5v5 M15.2 11v5 M14.2 15l1 1 1-1",
   "html-to-pdf": "M10 11l-2 2 2 2 M14 11l2 2-2 2",

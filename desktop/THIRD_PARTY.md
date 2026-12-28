@@ -25,6 +25,7 @@ libraries below, unmodified. Python packages keep their own licence files inside
 | SQLAlchemy, openpyxl, et-xmlfile, python-docx, python-pptx, comtypes | see `*.dist-info` | MIT |
 | XlsxWriter | 3.2.0 | BSD-2-Clause |
 | Pillow | 13.0.0 | MIT-CMU |
+| pillow-heif | 1.9.0 | BSD-3-Clause (its Windows build carries libheif and libde265, LGPL-3.0, and x265, GPL-2.0) |
 | python-multipart | 0.0.37 | Apache-2.0 |
 | packaging | 26.3 | Apache-2.0 or BSD-2-Clause |
 | greenlet | 3.5.6 | MIT and PSF-2.0 |

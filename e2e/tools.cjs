@@ -19,8 +19,9 @@ const CASES = [
   ["remove-pages", f("01.pdf"), (p) => pages(p, "2")],
   ["extract-pages", f("01.pdf"), (p) => pages(p, "1, 3-4")],
   ["rotate-pdf", f("04.pdf")],
-  ["jpg-to-pdf", f("12.png", "13.png", "15.jpg", "16.jpg", "17.jpg")],
-  ["page-numbers", f("01.pdf")],
+  ["jpg-to-pdf", f("12.png", "13.png", "15.jpg", "16.jpg", "17.jpg", "18.heic")],
+  ["slides-handout", f("01.pdf")],
+  ["page-numbers", f("01.pdf"), (p) => p.getByRole("button", { name: "١٢٣" }).click()],
   ["watermark", f("04.pdf"), (p) => p.locator("aside input").first().fill("سري للغاية")],
   ["compress-pdf", f("photo.pdf")],
   ["office-to-pdf", f("office.docx")],
@@ -94,6 +95,18 @@ const CASES = [
   }
   if (odd !== 400) errors.push(`page server on a malformed address: ${odd}`);
 
+  const said = () => page.locator("[data-sentence] h1").evaluate((h) => {
+    const copy = h.cloneNode(true); copy.querySelectorAll("select").forEach((s) => s.remove()); return copy.textContent.replace(/\s+/g, " ").trim();
+  });
+  if (!process.env.ONLY) {  // the first start: a sample file is waiting
+    await page.getByText("هذا ملف تجريبي").waitFor();
+    if (await said() !== "اضغط ملف تجربة ورقلي حتى يصير أخفّ مع جودة جيدة") errors.push(`first start: ${await said()}`);
+    if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, "first.png") });
+    await page.locator("[data-go]").press("Enter");
+    await page.locator("[data-result]").getByText("انقر أي ملف PDF بالزر الأيمن").waitFor({ timeout: 60000 });
+    if (process.env.SHOTS) { await page.waitForTimeout(500); await page.screenshot({ path: path.join(process.env.SHOTS, "first2.png") }); }
+  }
+
   let failed = 0;
   for (const [slug, files, setup] of CASES.filter(([s]) => !process.env.ONLY && !process.env.SKIP || process.env.ONLY?.split(",").includes(s))) {
     const start = Date.now();
@@ -155,11 +168,29 @@ const CASES = [
     fs.rmSync(desk, { recursive: true });
   }
   if (!process.env.ONLY) {  // the home page: a file becomes a sentence, and the sentence runs
-    const said = () => page.locator("[data-sentence] h1").evaluate((h) => {
-      const copy = h.cloneNode(true); copy.querySelectorAll("select").forEach((s) => s.remove()); return copy.textContent.replace(/\s+/g, " ").trim();
-    });
     const drop = async (...names) => { await page.goto(`${origin}/ar/`); await page.waitForTimeout(500); await page.locator('input[type="file"]').first().setInputFiles(f(...names)); await page.locator("[data-sentence]").waitFor(); };
     const verb = page.getByLabel("ماذا تريد أن تفعل"), how = page.getByLabel("كيف");
+    await page.goto(`${origin}/ar/`);
+    await page.getByText("ضع ملفك هنا").waitFor();  // and only then
+    await page.waitForTimeout(500);
+    if (await page.locator("[data-sentence]").count()) errors.push("the sample came back");
+
+    await page.goto(`${origin}/ar/jpg-to-pdf`);  // cleaning a photo shows it before and after
+    await page.locator('input[type="file"]').setInputFiles(f("19.jpg", "18.heic"));
+    await page.locator('li img').nth(1).waitFor({ timeout: 30000 });  // the iPhone photo gets a thumbnail too
+    await page.getByRole("button", { name: "نظّفها" }).click();
+    const line = page.getByRole("slider", { name: "اسحب الخط لترى الفرق" });
+    await line.waitFor({ timeout: 30000 });
+    await line.focus(); for (let i = 0; i < 10; i++) await line.press("ArrowRight");
+    if (await line.inputValue() !== "60") errors.push(`compare line at ${await line.inputValue()}`);
+    if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, "clean.png") });
+
+    await page.goto(`${origin}/ar/slides-handout`);
+    await page.locator('input[type="file"]').setInputFiles(f("01.pdf"));
+    await page.locator("[data-sheet] img").waitFor({ timeout: 30000 });
+    await page.getByText("في 2 ").or(page.getByText("ورقتين")).first().waitFor();
+    if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, "handout.png") });
+
     await drop("photo.pdf");
     if (await said() !== "اضغط ملف photo حتى يصير أخفّ مع جودة جيدة") errors.push(`sentence: ${await said()}`);
     if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, "sentence.png") });
@@ -178,7 +209,7 @@ const CASES = [
     await page.locator("[data-go]").click();
     await page.locator("[data-run]").waitFor();
     const all = async (names) => { await drop(...names); const out = []; for (const v of await verb.locator("option").allInnerTexts()) out.push(v); return out; };
-    if ((await all(["04.pdf"])).length !== 22) errors.push(`verbs for a PDF: ${(await all(["04.pdf"])).length}`);
+    if ((await all(["04.pdf"])).length !== 24) errors.push(`verbs for a PDF: ${(await all(["04.pdf"])).length}`);
     if ((await all(["office.docx"])).join() !== "حوّل,نفّذ عدة خطوات على") errors.push(`verbs for Word: ${await all(["office.docx"])}`);
     // Pinned tools stay after a new start of the page; search finds a tool as people type it.
     await page.goto(`${origin}/ar/`);

@@ -36,11 +36,12 @@ export class UserError extends Error {
 export interface SplitOptions { mode: "ranges" | "each"; ranges: string }
 export interface RemoveOptions { pages: string }
 export interface RotateOptions { angle: 90 | 180 | 270 }
-export interface ImagesOptions { pageSize: "fit" | "a4"; margin: number }
 export interface NumbersOptions {
   position: "bottom-center" | "bottom-left" | "bottom-right";
   start: number;
   format: "n" | "n-of-total";
+  /** ٠١٢٣٤٥٦٧٨٩ and / drawn as PNGs, since the standard PDF fonts have no Arabic digits. */
+  digits?: ArrayBuffer[];
 }
 export interface WatermarkOptions {
   /** Text pre-rendered to a transparent PNG on the main thread (canvas shapes Arabic correctly). */
@@ -80,7 +81,6 @@ export type ToolOptions = {
   "remove-pages": RemoveOptions;
   "extract-pages": RemoveOptions;
   "rotate-pdf": RotateOptions;
-  "jpg-to-pdf": ImagesOptions;
   "page-numbers": NumbersOptions;
   watermark: WatermarkOptions;
 };
@@ -314,55 +314,6 @@ async function rotate(files: InputFile[], opts: RotateOptions): Promise<OutputFi
   return outputs;
 }
 
-const A4: [number, number] = [595.28, 841.89];
-
-/** How far clockwise a photo must turn to stand upright: phones store it lying down, with a note (EXIF tag 0x0112). */
-function photoTurn(bytes: ArrayBuffer): 0 | 90 | 180 | 270 {
-  const view = new DataView(bytes);
-  try {
-    for (let at = 2; view.getUint8(at) === 0xff && view.getUint8(at + 1) !== 0xda; at += 2 + view.getUint16(at + 2)) {
-      if (view.getUint8(at + 1) !== 0xe1 || view.getUint32(at + 4) !== 0x45786966) continue; // "Exif"
-      const tiff = at + 10;
-      const little = view.getUint16(tiff) === 0x4949;
-      const list = tiff + view.getUint32(tiff + 4, little);
-      for (let i = 0; i < view.getUint16(list, little); i++) {
-        const entry = list + 2 + i * 12;
-        // shortcut: the mirrored values (2, 4, 5, 7) are left as they are; add them if some camera app writes them
-        if (view.getUint16(entry, little) === 0x0112) return ({ 3: 180, 6: 90, 8: 270 } as const)[view.getUint16(entry + 8, little)] ?? 0;
-      }
-    }
-  } catch {} // cut short: no note to read
-  return 0;
-}
-
-async function imagesToPdf(files: InputFile[], opts: ImagesOptions): Promise<OutputFile[]> {
-  const doc = await PDFDocument.create();
-  for (const file of files) {
-    const isPng = file.type === "image/png" || file.name.toLowerCase().endsWith(".png");
-    let image;
-    try {
-      image = isPng ? await doc.embedPng(file.bytes) : await doc.embedJpg(file.bytes);
-    } catch {
-      throw new UserError("wrongType");
-    }
-
-    const turn = isPng ? 0 : photoTurn(file.bytes);
-    const [iw, ih] = turn % 180 ? [image.height, image.width] : [image.width, image.height]; // as it is seen
-    const m = opts.margin;
-    // Landscape images get a landscape A4 page.
-    const [w, h] = opts.pageSize === "fit" ? [iw + m * 2, ih + m * 2] : iw > ih ? [A4[1], A4[0]] : A4;
-    const scale = Math.min((w - m * 2) / iw, (h - m * 2) / ih, 1);
-    const [dw, dh] = [iw * scale, ih * scale];
-    const [x, y] = [(w - dw) / 2, (h - dh) / 2];
-    doc.addPage([w, h]).drawImage(image, {
-      // pdf-lib turns a picture round its lower left corner, so that corner moves
-      x: turn >= 180 ? x + dw : x,
-      y: turn === 90 || turn === 180 ? y + dh : y,
-      width: image.width * scale, height: image.height * scale, rotate: degrees(-turn),
-    });
-  }
-  return [{ name: "images.pdf", bytes: await doc.save() }];
-}
 
 async function pageNumbers([file]: InputFile[], opts: NumbersOptions): Promise<OutputFile[]> {
   const doc = await load(file);
@@ -370,18 +321,29 @@ async function pageNumbers([file]: InputFile[], opts: NumbersOptions): Promise<O
   const pages = doc.getPages();
   const total = pages.length + opts.start - 1;
   const size = 11;
+  const digits = opts.digits && await Promise.all(opts.digits.map((png) => doc.embedPng(png)));
+  const pad = 40; // the empty edge `textToPng` leaves, 20 on each side
 
   pages.forEach((page, i) => {
     const n = i + opts.start;
     const label = opts.format === "n" ? `${n}` : `${n} / ${total}`;
-    const textWidth = font.widthOfTextAtSize(label, size);
+    // In Arabic the page comes first from the right: "١ / ١٠" is drawn as ١٠ then / then ١.
+    const signs = digits && [...(opts.format === "n" ? `${n}` : `${total} / ${n}`)].map((c) => (c === " " ? null : digits["0123456789/".indexOf(c)]));
+    const scale = signs ? (size * 1.4) / digits![0].height : 0;
+    const step = (sign: (typeof signs extends (infer S)[] | undefined ? S : never)) => (sign ? (sign.width - pad) * scale : size * 0.3);
+    const textWidth = signs ? signs.reduce((sum, sign) => sum + step(sign), 0) : font.widthOfTextAtSize(label, size);
     const { width } = page.getSize();
     const margin = 28;
     const x =
       opts.position === "bottom-left" ? margin
       : opts.position === "bottom-right" ? width - margin - textWidth
       : (width - textWidth) / 2;
-    page.drawText(label, { x, y: margin, size, font, color: rgb(0.2, 0.2, 0.2) });
+    if (!signs) return page.drawText(label, { x, y: margin, size, font, color: rgb(0.2, 0.2, 0.2) });
+    let at = x;
+    for (const sign of signs) {
+      if (sign) page.drawImage(sign, { x: at - (pad / 2) * scale, y: margin - size * 0.35, width: sign.width * scale, height: sign.height * scale });
+      at += step(sign);
+    }
   });
 
   return [{ name: `${baseName(file.name)}_numbered.pdf`, bytes: await doc.save() }];
@@ -433,7 +395,6 @@ const processors: { [S in ClientSlug]: Processor<S> } = {
   "fill-form": fillForm,
   "create-form": createForm,
   "rotate-pdf": rotate,
-  "jpg-to-pdf": imagesToPdf,
   "page-numbers": pageNumbers,
   watermark,
 };

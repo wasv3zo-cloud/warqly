@@ -25,7 +25,8 @@ const ROWS: Row[] = [
     ["pdf-to-word", "Word", "Word"], ["pdf-to-excel", "Excel", "Excel"], ["pdf-to-pptx", "PowerPoint", "PowerPoint"],
     ["pdf-to-jpg", "صور JPG", "JPG images", { imageFormat: "jpg" }], ["pdf-to-jpg", "صور PNG", "PNG images", { imageFormat: "png" }],
     ["pdf-to-markdown", "Markdown", "Markdown"], ["pdf-to-pdfa", "PDF/A للأرشفة", "PDF/A for archiving"],
-    ["office-to-pdf", "PDF", "PDF"], ["jpg-to-pdf", "PDF", "PDF"], ["html-to-pdf", "PDF", "PDF"]] },
+    ["office-to-pdf", "PDF", "PDF"], ["jpg-to-pdf", "PDF", "PDF"],
+    ["jpg-to-pdf", "PDF بعد تنظيف صورة الورقة", "PDF with the paper cleaned", { clean: true }], ["html-to-pdf", "PDF", "PDF"]] },
   { ar: ["قسّم", "ملف", "إلى"], en: ["Split", "", "into"], to: [
     ["split-pdf", "ملف لكل صفحة", "one file per page", { splitMode: "each" }], ["split-pdf", "أجزاء أحددها", "parts I choose", { splitMode: "ranges" }]] },
   { ar: ["وقّع", "ملف"], en: ["Sign", ""], to: [["sign-pdf"]] },
@@ -38,7 +39,11 @@ const ROWS: Row[] = [
     ["rotate-pdf", "اليمين", "right", { angle: 90 }], ["rotate-pdf", "اليسار", "left", { angle: 270 }], ["rotate-pdf", "الجهة المعاكسة", "other way up", { angle: 180 }]] },
   { ar: ["رقّم صفحات", "ملف", "والرقم في"], en: ["Number the pages of", "", "with the number"], to: [
     ["page-numbers", "الوسط", "in the centre", { position: "bottom-center" }], ["page-numbers", "اليمين", "on the right", { position: "bottom-right" }],
-    ["page-numbers", "اليسار", "on the left", { position: "bottom-left" }]] },
+    ["page-numbers", "اليسار", "on the left", { position: "bottom-left" }],
+    ["page-numbers", "الوسط بأرقام ٠١٢٣", "in the centre, as ٠١٢٣", { position: "bottom-center", digits: "arabic" }]] },
+  { ar: ["اصنع ملزمة من", "ملف", "في كل صفحة منها"], en: ["Make a handout of", "", "with"], to: [
+    ["slides-handout", "4 شرائح", "4 slides a page", { layout: "four" }], ["slides-handout", "شريحتان مع سطور", "2 slides a page and lines", { layout: "two-lines" }],
+    ["slides-handout", "3 شرائح مع سطور", "3 slides a page and lines", { layout: "three-lines" }]] },
   { ar: ["رتّب صفحات", "ملف"], en: ["Reorder the pages of", ""], to: [["organize-pdf"]] },
   { ar: ["احذف صفحات من", "ملف"], en: ["Remove pages from", ""], to: [["remove-pages"]] },
   { ar: ["استخرج صفحات من", "ملف"], en: ["Extract pages from", ""], to: [["extract-pages"]] },
@@ -50,6 +55,7 @@ const ROWS: Row[] = [
   { ar: ["عبّئ نموذج", ""], en: ["Fill in the form", ""], to: [["fill-form"]] },
   { ar: ["أنشئ نموذجًا من", "ملف"], en: ["Make a form from", ""], to: [["create-form"]] },
   { ar: ["أصلح", "ملف"], en: ["Repair", ""], to: [["repair-pdf"]] },
+  { ar: ["أصلح النص المكسور في", "ملف"], en: ["Repair text that won't copy in", ""], to: [["ocr-pdf", "", "", { repairText: true }]] },
   { ar: ["نفّذ عدة خطوات على", "ملف"], en: ["Run several steps on", ""], to: [["workflow"]] },
 ];
 

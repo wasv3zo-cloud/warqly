@@ -20,6 +20,11 @@ export interface UiOptions {
   position: "bottom-center" | "bottom-left" | "bottom-right";
   start: number;
   format: "n" | "n-of-total";
+  digits: "latin" | "arabic";
+  clean: boolean;
+  layout: "four" | "two-lines" | "three-lines";
+  rtl: boolean;
+  repairText: boolean;
   wmText: string;
   opacity: number;
   diagonal: boolean;
@@ -49,6 +54,11 @@ export const defaultOptions = (locale: Locale): UiOptions => ({
   position: "bottom-center",
   start: 1,
   format: "n",
+  digits: "latin",
+  clean: false,
+  layout: "four",
+  rtl: locale === "ar",
+  repairText: false,
   wmText: locale === "ar" ? "سري" : "CONFIDENTIAL",
   opacity: 0.2,
   diagonal: true,
@@ -74,13 +84,18 @@ export async function toProcessorOptions(slug: ToolSlug, o: UiOptions): Promise<
     case "remove-pages":
     case "extract-pages": return { pages: o.pages };
     case "rotate-pdf": return { angle: o.angle };
-    case "jpg-to-pdf": return { pageSize: o.pageSize, margin: o.margin };
-    case "page-numbers": return { position: o.position, start: o.start, format: o.format };
+    case "jpg-to-pdf": return { pageSize: o.pageSize, margin: o.margin, clean: o.clean };
+    case "slides-handout": return { layout: o.layout, rtl: o.rtl };
+    case "page-numbers": return {
+      position: o.position, start: o.start, format: o.format,
+      digits: o.digits === "arabic"
+        ? await Promise.all([..."٠١٢٣٤٥٦٧٨٩/"].map((c) => textToPng(c, "#333333", '"IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif', "normal"))) : undefined,
+    };
     case "watermark": return { png: await textToPng(o.wmText.trim() || "·"), opacity: o.opacity, diagonal: o.diagonal };
     case "compress-pdf": return o.compressMode === "target" ? { level: o.level, targetMb: o.targetMb } : { level: o.level };
     case "protect-pdf":
     case "unlock-pdf": return { password: o.password };
-    case "ocr-pdf": return { lang: o.ocrLang };
+    case "ocr-pdf": return { lang: o.ocrLang, repair: o.repairText };
     case "pdf-to-markdown":
     case "pdf-to-word": return { ocr: o.ocrMode, lang: o.ocrLang };
     case "pdf-to-jpg": return { dpi: o.dpi, format: o.imageFormat };
@@ -109,6 +124,14 @@ const labels = {
     pages: "الصفحات", angle: "زاوية التدوير", pageSize: "حجم الصفحة", fit: "بحجم الصورة", a4: "A4",
     margin: "الهامش", position: "الموضع", center: "الوسط", left: "اليسار", right: "اليمين",
     start: "يبدأ من", format: "الصيغة", n: "1", nOf: "1 / 10", text: "النص", opacity: "الشفافية",
+    digits: "شكل الأرقام",
+    paper: "صورة الورقة", asIs: "كما هي", cleaned: "نظّفها",
+    paperHelp: "يزيل الظل ويبيّض الورقة ويصغّر الملف. إن بهت خط رصاص خفيف في المعاينة فأبقِ الصورة كما هي.",
+    layout: "في كل صفحة", four: "4 شرائح", twoLines: "شريحتان مع سطور", threeLines: "3 شرائح مع سطور",
+    layoutHelp: { four: "توفّر الورق.", "two-lines": "أوضح خط، وتحت كل شريحة سطور فارغة تكتب فيها بيدك.", "three-lines": "السطور الفارغة بجانب الشرائح، والخط أصغر." },
+    order: "تبدأ القراءة", fromRight: "من اليمين", fromLeft: "من اليسار",
+    written: "الصفحات التي فيها نص", leave: "اتركها", mend: "أصلح نصها",
+    mendHelp: "اختر الإصلاح إذا كان نص الملف يُنسخ رموزًا غريبة أو لا يجده البحث. يبقى شكل الصفحة كما هو، وقد تُقرأ بعض الكلمات خطأ.",
     diagonal: "مائل على الصفحة", none: "بلا", small: "صغير", large: "كبير",
     level: "مستوى الضغط", extreme: "أقصى ضغط", recommended: "موصى به", low: "جودة عالية",
     levelHelp: { extreme: "أصغر حجم، وجودة صور أقل.", recommended: "توازن جيد بين الحجم والجودة.", low: "ضغط خفيف وجودة طباعة." },
@@ -132,6 +155,14 @@ const labels = {
     pages: "Pages", angle: "Rotation", pageSize: "Page size", fit: "Fit image", a4: "A4",
     margin: "Margin", position: "Position", center: "Center", left: "Left", right: "Right",
     start: "Start at", format: "Format", n: "1", nOf: "1 / 10", text: "Text", opacity: "Opacity",
+    digits: "Digits",
+    paper: "Photographed paper", asIs: "As it is", cleaned: "Clean it",
+    paperHelp: "Removes shadows, whitens the paper and makes the file smaller. If light pencil fades in the preview, keep the picture as it is.",
+    layout: "On each page", four: "4 slides", twoLines: "2 slides with lines", threeLines: "3 slides with lines",
+    layoutHelp: { four: "Saves paper.", "two-lines": "The largest text, with lines for notes under each slide.", "three-lines": "Lines beside the slides; the text is smaller." },
+    order: "Reading starts", fromRight: "From the right", fromLeft: "From the left",
+    written: "Pages with text", leave: "Leave them", mend: "Repair the text",
+    mendHelp: "Choose repair if the text copies as strange symbols or search can't find it. The page looks the same; a few words may be misread.",
     diagonal: "Diagonal across page", none: "None", small: "Small", large: "Large",
     level: "Compression", extreme: "Extreme", recommended: "Recommended", low: "High quality",
     levelHelp: { extreme: "Smallest file, lower image quality.", recommended: "Good balance of size and quality.", low: "Light compression, print quality." },
@@ -180,6 +211,27 @@ function Segmented<T extends string | number>({ value, onChange, items }: {
         </button>
       ))}
     </div>
+  );
+}
+
+/** A sheet of the handout in small: numbered slides, and the lines beside or under them. */
+function SheetIcon({ layout, rtl }: { layout: UiOptions["layout"]; rtl: boolean }) {
+  const right = rtl ? 1 : 0;
+  const slides = layout === "four" ? [0, 1, 2, 3].map((i) => [i % 2 === 0 ? right : 1 - right, i >> 1]).map(([c, r]) => [4 + c * 37, 5 + r * 26, 35, 22])
+    : layout === "two-lines" ? [[14, 4, 52, 24], [14, 42, 52, 24]] : [0, 1, 2].map((i) => [rtl ? 38 : 13, 5 + i * 25, 29, 19]);
+  const lines = layout === "two-lines" ? [32, 37, 70, 75].map((y) => [14, y, 66]) : layout === "three-lines" ? [0, 1, 2].flatMap((i) => [10, 16, 22].map((y) => [rtl ? 13 : 46, y + i * 25, rtl ? 34 : 67])) : [];
+  const [w, h, x] = layout === "four" ? [80, 57, 0] : [62, 80, 9];
+  return (
+    <svg viewBox="0 0 80 80" className="h-[68px] w-[68px] shrink-0" aria-hidden>
+      <g transform={`translate(0 ${(80 - h) / 2})`}>
+        <rect x={x + 0.5} y={0.5} width={w - 1} height={h - 1} rx={2} className="fill-sheet stroke-rule" />
+        {lines.map(([x1, y, x2]) => <path key={`${x1}-${y}`} d={`M${x1} ${y}H${x2}`} className="stroke-muted/60" strokeWidth={0.8} />)}
+        {slides.map(([sx, sy, sw, sh], i) => (
+          <g key={i}><rect x={sx} y={sy} width={sw} height={sh} rx={1.5} fill="#DCEBE5" />
+            <text x={sx + sw / 2} y={sy + sh / 2 + 4} textAnchor="middle" className="fill-accent text-[12px] font-bold">{i + 1}</text></g>
+        ))}
+      </g>
+    </svg>
   );
 }
 
@@ -249,6 +301,32 @@ export function ToolOptions({ slug, value, onChange, locale, t }: {
             <Segmented value={value.margin} onChange={(v) => set("margin", v)}
               items={[{ value: 0, label: L.none }, { value: 20, label: L.small }, { value: 50, label: L.large }]} />
           </Field>
+          <Field label={L.paper} help={L.paperHelp}>
+            <Segmented value={value.clean ? "yes" : "no"} onChange={(v) => set("clean", v === "yes")}
+              items={[{ value: "no", label: L.asIs }, { value: "yes", label: L.cleaned }]} />
+          </Field>
+        </div>
+      );
+    case "slides-handout":
+      return (
+        <div className="space-y-4">
+          <Field label={L.layout}>
+            <div className="grid gap-2">
+              {([["four", L.four], ["two-lines", L.twoLines], ["three-lines", L.threeLines]] as const).map(([layout, label]) => (
+                <button key={layout} type="button" aria-pressed={value.layout === layout} onClick={() => set("layout", layout)}
+                  className={`flex items-center gap-4 rounded-[8px] px-3 py-2.5 text-start ring-inset ${value.layout === layout ? "bg-marker-wash ring-2 ring-accent" : "bg-sheet ring-1 ring-rule hover:bg-paper"}`}>
+                  <SheetIcon layout={layout} rtl={value.rtl} />
+                  <span><span className="block font-bold">{label}</span><span className="block text-xs leading-relaxed text-muted">{L.layoutHelp[layout]}</span></span>
+                </button>
+              ))}
+            </div>
+          </Field>
+          {value.layout !== "two-lines" && (
+            <Field label={L.order}>
+              <Segmented value={value.rtl ? "right" : "left"} onChange={(v) => set("rtl", v === "right")}
+                items={[{ value: "right", label: L.fromRight }, { value: "left", label: L.fromLeft }]} />
+            </Field>
+          )}
         </div>
       );
     case "page-numbers":
@@ -265,6 +343,10 @@ export function ToolOptions({ slug, value, onChange, locale, t }: {
           <Field label={L.format}>
             <Segmented value={value.format} onChange={(v) => set("format", v)}
               items={[{ value: "n", label: L.n }, { value: "n-of-total", label: L.nOf }]} />
+          </Field>
+          <Field label={L.digits}>
+            <Segmented value={value.digits} onChange={(v) => set("digits", v)}
+              items={[{ value: "latin", label: "123" }, { value: "arabic", label: "١٢٣" }]} />
           </Field>
         </div>
       );
@@ -363,10 +445,16 @@ export function ToolOptions({ slug, value, onChange, locale, t }: {
       );
     case "ocr-pdf":
       return (
-        <Field label={L.docLang} help={L.ocrHelp}>
-          <Segmented value={value.ocrLang} onChange={(v) => set("ocrLang", v)}
-            items={[{ value: "ara", label: L.ar }, { value: "ara+eng", label: L.both }, { value: "eng", label: L.en }]} />
-        </Field>
+        <div className="space-y-4">
+          <Field label={L.docLang}>
+            <Segmented value={value.ocrLang} onChange={(v) => set("ocrLang", v)}
+              items={[{ value: "ara", label: L.ar }, { value: "ara+eng", label: L.both }, { value: "eng", label: L.en }]} />
+          </Field>
+          <Field label={L.written} help={value.repairText ? L.mendHelp : L.ocrHelp}>
+            <Segmented value={value.repairText ? "mend" : "leave"} onChange={(v) => set("repairText", v === "mend")}
+              items={[{ value: "leave", label: L.leave }, { value: "mend", label: L.mend }]} />
+          </Field>
+        </div>
       );
     case "pdf-to-markdown":
     case "pdf-to-word":

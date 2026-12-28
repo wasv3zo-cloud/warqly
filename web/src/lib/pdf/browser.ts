@@ -138,6 +138,9 @@ export async function takeGiven(): Promise<File[]> {
   return files.map((f) => new File([f.bytes as Uint8Array<ArrayBuffer>], f.name, { type: /\.pdf$/i.test(f.name) ? "application/pdf" : "" }));
 }
 
+/** The file that waits on the desk until it is used once. */
+export const SAMPLES = ["تجربة ورقلي.pdf", "Warqly sample.pdf"];
+
 /** `how`: options already chosen, and whether they are enough to start. */
 export function setHandoff(files: File | File[], how: Omit<Handoff, "files"> = {}) {
   handoff = { files: Array.isArray(files) ? files : [files], ...how };

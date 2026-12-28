@@ -217,8 +217,9 @@ function showLoading() {
 // what it accepts. `open` tools need the user (placing a signature, a password, page choices),
 // so they open in the main window with the files loaded instead of running straight away.
 const PDF = [".pdf"], DOC = [".doc", ".docx"], PPT = [".ppt", ".pptx"], XLS = [".xls", ".xlsx"];
+const IMG = [".jpg", ".jpeg", ".png", ".heic", ".heif"];
 const SERVICES = {
-  merge: { slug: "merge-pdf", label: "دمج", doing: "الدمج", ext: PDF },
+  merge: { slug: "merge-pdf", label: "دمج", doing: "الدمج", ext: PDF, together: true },
   compress: { slug: "compress-pdf", label: "ضغط", doing: "الضغط", ext: PDF },
   split: { slug: "split-pdf", label: "تقسيم", ext: PDF, open: true },
   sign: { slug: "sign-pdf", label: "توقيع", ext: PDF, open: true },
@@ -231,13 +232,16 @@ const SERVICES = {
   ppt2pdf: { slug: "office-to-pdf", label: "PowerPoint", sub: "إلى PDF", doing: "التحويل إلى PDF", ext: PPT },
   pdf2xls: { slug: "pdf-to-excel", label: "PDF", sub: "إلى Excel", doing: "التحويل إلى Excel", ext: PDF },
   xls2pdf: { slug: "office-to-pdf", label: "Excel", sub: "إلى PDF", doing: "التحويل إلى PDF", ext: XLS },
-  all: { slug: "", label: "كل الأدوات…", ext: [...PDF, ...DOC, ...PPT, ...XLS], open: true },  // the home page
+  img2pdf: { slug: "jpg-to-pdf", label: "إلى PDF", doing: "التحويل إلى PDF", ext: IMG, together: true },
+  paper2pdf: { slug: "jpg-to-pdf", label: "تنظيف الورقة", sub: "إلى PDF", doing: "تنظيف الصور", ext: IMG, together: true, options: { clean: true } },
+  all: { slug: "", label: "كل الأدوات…", ext: [...PDF, ...DOC, ...PPT, ...XLS, ...IMG], open: true },  // the home page
 };
 const CATS = [
   { key: "pdf", label: "PDF", services: ["merge", "compress", "split", "sign", "ocr", "jpg", "protect"] },
   { key: "word", label: "Word", services: ["pdf2word", "word2pdf"] },
   { key: "ppt", label: "PowerPoint", services: ["pdf2ppt", "ppt2pdf"] },
   { key: "excel", label: "Excel", services: ["pdf2xls", "xls2pdf"] },
+  { key: "img", label: "صور", services: ["img2pdf", "paper2pdf"] },
 ];
 const ALIAS = { word: "pdf2word" };  // right-click entries written by 1.5.x installers
 const extOf = (f) => path.extname(f).toLowerCase();
@@ -412,7 +416,7 @@ ipcMain.handle("warqly:result", async (_e, action, source, name, bytes) => {
 });
 
 /** Runs a tool on the local engine and saves the result next to the first file. */
-async function quickRun(slug, files) {
+async function quickRun({ slug, options = {} }, files) {
   const api = config.apiUrl;
   const json = async (res) => { if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.status); return res.json(); };
   const task = await json(await fetch(`${api}/tasks`, {
@@ -423,7 +427,7 @@ async function quickRun(slug, files) {
     for (const f of files) form.append("files", new Blob([fs.readFileSync(f)]), path.basename(f));
     await json(await fetch(`${api}/tasks/${task.id}/files`, { method: "POST", body: form }));
     await json(await fetch(`${api}/tasks/${task.id}/process`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(options),
     }));
     let state;
     for (;;) {
@@ -470,13 +474,13 @@ async function handleQuick(tool, files) {
   if (!radial.isVisible()) { placeRadial(); radial.showInactive(); }  // show progress above the tray
   radial.busy = true;
   const sorted = [...files].sort((a, b) => path.basename(a).localeCompare(path.basename(b), "ar", { numeric: true }));
-  // Merging takes all the files at once; every other tool takes them one by one, and one bad file doesn't stop the rest.
-  const jobs = quick.slug === "merge-pdf" ? [sorted] : sorted.map((f) => [f]);
+  // Merging, and pictures into one PDF, take all the files at once; every other tool takes them one by one, and one bad file doesn't stop the rest.
+  const jobs = quick.together ? [sorted] : sorted.map((f) => [f]);
   const made = [], failed = [];
   for (const [i, job] of jobs.entries()) {
     radialState("busy", `جارٍ ${quick.doing}…${jobs.length > 1 ? ` ${i + 1} من ${jobs.length}` : ""}`);
     try {
-      made.push(await quickRun(quick.slug, job));
+      made.push(await quickRun(quick, job));
     } catch (err) {
       failed.push({ name: job.length === 1 ? path.basename(job[0]) : "", why: reason(err) });
       if (err.message === "toolUnavailable") break;  // the same for every file
@@ -524,7 +528,7 @@ ipcMain.handle("warqly:take-files", () => { const f = pendingFiles; pendingFiles
 
 // The page's small lists: saved workflows and pinned tools.
 const listFile = (name) => {
-  if (!["workflows", "pins"].includes(name)) throw new Error("unknown list");
+  if (!["workflows", "pins", "seen"].includes(name)) throw new Error("unknown list");
   return path.join(app.getPath("userData"), `${name}.json`);
 };
 ipcMain.handle("warqly:load", (_e, name) => fs.promises.readFile(listFile(name), "utf8").catch(() => "[]"));

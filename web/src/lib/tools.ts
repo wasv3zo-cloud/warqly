@@ -39,6 +39,7 @@ export type ToolSlug =
   | "html-to-pdf"
   | "pdf-to-markdown"
   | "create-form"
+  | "slides-handout"
   | "workflow";
 
 interface ToolText {
@@ -59,7 +60,7 @@ export interface Tool {
 }
 
 const PDF = "application/pdf,.pdf";
-const IMAGES = "image/jpeg,image/png,.jpg,.jpeg,.png";
+const IMAGES = "image/jpeg,image/png,.jpg,.jpeg,.png,.heic,.heif";
 const OFFICE = ".doc,.docx,.odt,.rtf,.ppt,.pptx,.odp,.xls,.xlsx,.ods";
 
 export const tools: Tool[] = [
@@ -147,11 +148,24 @@ export const tools: Tool[] = [
     accept: IMAGES,
     multiple: true,
     minFiles: 1,
-    runsOn: "client",
+    runsOn: "server",
     next: ["merge-pdf", "page-numbers"],
     text: {
-      ar: { name: "صور إلى PDF", desc: "حوّل صور JPG وPNG إلى ملف PDF واحد.", action: "تحويل إلى PDF" },
-      en: { name: "Images to PDF", desc: "Turn JPG and PNG images into a single PDF.", action: "Convert to PDF" },
+      ar: { name: "صور إلى PDF", desc: "حوّل صور JPG وPNG وصور الآيفون إلى ملف PDF واحد، ونظّف صورة الورقة من الظل.", action: "تحويل إلى PDF" },
+      en: { name: "Images to PDF", desc: "Turn JPG, PNG and iPhone photos into a single PDF, and clear the shadows from photographed paper.", action: "Convert to PDF" },
+    },
+  },
+  {
+    slug: "slides-handout",
+    category: "organize",
+    accept: PDF,
+    multiple: false,
+    minFiles: 1,
+    runsOn: "server",
+    next: ["compress-pdf", "page-numbers"],
+    text: {
+      ar: { name: "ملزمة السلايدات", desc: "ضع عدة شرائح في الصفحة للطباعة والمذاكرة، من اليمين إلى اليسار، مع سطور للملاحظات.", action: "إنشاء الملزمة" },
+      en: { name: "Slide handout", desc: "Put several slides on a page to print and study, with lines for notes.", action: "Make the handout" },
     },
   },
   {

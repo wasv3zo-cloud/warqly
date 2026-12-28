@@ -14,7 +14,7 @@ const text = {
 // Written the way people type: no hamza, no vowel marks, ة as ه, ى as ي.
 const plain = (s: string) => s.toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
 const SPOKEN: Partial<Record<ToolSlug, string>> = {
-  "pdf-to-word": "وورد", "pdf-to-excel": "اكسل", "pdf-to-pptx": "بوربوينت عرض", "office-to-pdf": "وورد اكسل بوربوينت word excel powerpoint", "ocr-pdf": "نص صورة",
+  "pdf-to-word": "وورد", "pdf-to-excel": "اكسل", "pdf-to-pptx": "بوربوينت عرض", "office-to-pdf": "وورد اكسل بوربوينت word excel powerpoint", "ocr-pdf": "نص صورة مسح نسخ مكسور", "slides-handout": "شرائح سلايد مذاكرة طباعة slides", "jpg-to-pdf": "ايفون جوال heic iphone",
 };
 const entries = tools.map((tool) => ({
   tool,

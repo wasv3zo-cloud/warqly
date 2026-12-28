@@ -44,6 +44,17 @@ const until = async (what, test) => { for (let i = 0; i < 150; i++) { const v = 
   console.log("ok   Word file to PDF");
   await wait(2500);
 
+  // Two photos, one from an iPhone → one clean PDF beside them.
+  again("--quick", "menu", file("19.jpg", "ورقة 1.jpg")); again("--quick", "menu", file("18.heic", "ورقة 2.heic"));
+  await until("menu on two photos", async () => (await menu.locator("#count").textContent()) === "ملفان");
+  assert.deepEqual(await labels(".cat"), ["صور"]);
+  await wait(600);
+  assert.deepEqual(await labels(".svc"), ["إلى PDF", "تنظيف الورقة إلى PDF", "كل الأدوات…"]);
+  await menu.locator(".svc").nth(1).dispatchEvent("click");
+  await until("one PDF of the photos", () => fs.readdirSync(work).some((n) => n === "images.pdf"));
+  console.log("ok   two photos cleaned into one PDF");
+  await wait(2500);
+
   // Five PDFs, one locked and one broken → the three good ones are made, and the menu says why the others failed.
   const five = [file("04.pdf", "خصم 50%.pdf"), file("05.pdf", "عقد 3.pdf"), file("10.pdf", "مقفل.pdf"), file("04.pdf", "عقد 4.pdf"), path.join(work, "تالف.pdf")];
   fs.writeFileSync(five[4], "%PDF-1.7\nnothing here");

@@ -13,6 +13,7 @@ import { countPagesInWorker, runInWorker, ToolError } from "@/lib/pdf/client";
 import { formReady, type CreateFormOptions, type FormOptions } from "@/lib/pdf/processors";
 import { drawFieldTexts, formatSize, pdfThumbnail, takeGiven, takeHandoff } from "@/lib/pdf/browser";
 import { extensionsOf, getTool, type Tool } from "@/lib/tools";
+import { CleanCompare, enginePicture, HandoutSheet } from "./EnginePreview";
 import { FileName } from "./FileName";
 import { FormFields } from "./FormFields";
 import { PageOrganizer } from "./PageOrganizer";
@@ -55,6 +56,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
   const text = tool.text[locale];
 
   const runNow = useRef(false); // the sentence on the home page already said everything
+  const [shown, setShown] = useState<string | null>(null); // the photo in the large before-and-after picture
   const [held, setHeld] = useState<number | null>(null); // the card being dragged…
   const [gap, setGap] = useState<number | null>(null);   // …and the gap it would land in
 
@@ -104,6 +106,20 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
     // Desktop: files dropped on the tray menu arrive here.
     takeGiven().then((files) => { if (files.length) addFiles(files); });
   }, [addFiles]);
+
+  // iPhone photos: the browser can't show them, so the engine draws their thumbnails.
+  useEffect(() => {
+    if (tool.slug !== "jpg-to-pdf") return;
+    const stop = new AbortController();
+    (async () => {
+      for (const { id, file } of items.filter((it) => !it.thumb && !isImage(it.file))) {
+        const picture = await enginePicture(tool.slug, file, { pageSize: "fit", margin: 0 }, 320, stop.signal).catch(() => null);
+        if (stop.signal.aborted) return;
+        if (picture) setItems((prev) => prev.map((it) => (it.id === id ? { ...it, thumb: picture.url } : it)));
+      }
+    })();
+    return () => stop.abort();
+  }, [tool.slug, items.length]); // eslint-disable-line react-hooks/exhaustive-deps -- not again when a thumbnail arrives
 
   /** Moves a file to the gap before position `to` (as counted before the move). */
   const place = (from: number, to: number) =>
@@ -227,6 +243,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
     && !("pages" in (editorOpts as object) && (editorOpts as { pages: unknown[] }).pages.length === 0));
   const ready = enough && (tool.slug === "workflow" ? workflowReady(steps) : optionsReady(tool.slug, options)) && editorReady && !busy;
   const uploadPercent = stage.kind === "processing" && stage.progress?.phase === "uploading" ? stage.progress.percent : null;
+  const compared = tool.slug === "jpg-to-pdf" && options.clean ? items.find((it) => it.id === shown) ?? items[0] : null;
   const iconBtn = "grid h-7 w-7 place-items-center rounded hover:bg-sheet";
   const arrow = (d: string) => (
     <svg viewBox="0 0 16 16" className="h-4 w-4 rtl:rotate-180" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden>
@@ -242,7 +259,11 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
           tool.slug === "organize-pdf" ? <PageOrganizer bytes={items[0].bytes} onChange={setEditorOpts} t={t} />
           : tool.slug === "fill-form" ? <FormFields bytes={items[0].bytes} onChange={setEditorOpts} t={t} />
           : <PageStamper bytes={items[0].bytes} mode={tool.slug === "sign-pdf" ? "sign" : tool.slug === "create-form" ? "form" : "edit"} locale={locale} onChange={setEditorOpts} t={t} />
+        ) : tool.slug === "slides-handout" ? (
+          <HandoutSheet file={items[0].file} pages={items[0].pages} options={{ layout: options.layout, rtl: options.rtl }} locale={locale} />
         ) : (
+        <>
+        {compared && <CleanCompare key={compared.id} file={compared.file} locale={locale} />}
         <ul className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4">
           {items.map((it, i) => (
             <li key={it.id} className={`relative ${sortable ? "cursor-grab" : ""}`} draggable={sortable}
@@ -257,7 +278,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
               {held !== null && gap !== null && gap !== held && gap !== held + 1 && (gap === i || (gap === i + 1 && i === items.length - 1)) && (
                 <span data-gap aria-hidden className={`absolute bottom-12 top-0 z-10 w-1 rounded-full bg-accent ${gap === i ? "-start-3" : "-end-3"}`} />
               )}
-              <div className={`sheet relative flex aspect-[3/4] transition-shadow ${held === i ? "opacity-60 shadow-lift" : ""} items-center justify-center overflow-hidden p-2`}>
+              <div onClick={() => setShown(it.id)} className={`sheet relative flex aspect-[3/4] transition-shadow ${held === i ? "opacity-60 shadow-lift" : ""} ${compared?.id === it.id && items.length > 1 ? "ring-[3px] ring-accent" : ""} items-center justify-center overflow-hidden p-2`}>
                 {it.thumb
                   // eslint-disable-next-line @next/next/no-img-element
                   ? <img src={it.thumb} alt="" draggable={false} className="max-h-full max-w-full object-contain" />
@@ -303,6 +324,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
             </li>
           )}
         </ul>
+        </>
         )}
         {notice && <p className="mt-4 text-sm text-danger">{notice}</p>}
       </div>

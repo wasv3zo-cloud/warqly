@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import type { Dict, Locale } from "@/lib/i18n";
 import { deleteServerTask } from "@/lib/api";
 import { isDesktop, type ResultAction } from "@/lib/runtime";
-import { downloadBytes, formatSize, pdfThumbnail, resultFile, setHandoff, sourceOf } from "@/lib/pdf/browser";
+import { downloadBytes, formatSize, pdfThumbnail, resultFile, SAMPLES, setHandoff, sourceOf } from "@/lib/pdf/browser";
 import { countPagesInWorker } from "@/lib/pdf/client";
 import { getTool, type Tool } from "@/lib/tools";
 import { FileName } from "./FileName";
@@ -82,6 +82,7 @@ export function ResultCard({ tool, output, from, targetMb, locale, t, onReset }:
         {targetMb !== null && isPdf && size > targetMb * 1024 * 1024 && (
           <p className="mt-3 text-sm text-danger">{t.targetMissed.replace("{size}", `${targetMb} MB`)}</p>
         )}
+        {SAMPLES.includes(sourceOf(from).name) && isDesktop() && <p className="mt-3 inline-block rounded-[6px] bg-marker-wash px-3 py-1.5 text-[15px]">{t.trialNext}</p>}
         <div className="mt-6 flex flex-wrap gap-3">
           <button onClick={() => act("open")} className="btn-primary px-8 text-lg">{isDesktop() ? t.openFile : t.download}</button>
           {isDesktop() && (

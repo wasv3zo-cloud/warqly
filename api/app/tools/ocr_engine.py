@@ -70,9 +70,10 @@ def check_languages(lang: str) -> str:
     return wanted
 
 
-def page_to_pdf(image: Path, lang: str) -> Path:
-    """OCRs one page image into a single-page PDF: the original image plus an invisible text layer."""
-    run_command([tesseract(), image.name, image.stem, "-l", lang, "--psm", "3", "pdf"], timeout=180, **_place(image.parent))
+def page_to_pdf(image: Path, lang: str, text_only: bool = False) -> Path:
+    """OCRs one page image into a single-page PDF: the original image plus an invisible text layer, or that layer alone."""
+    run_command([tesseract(), image.name, image.stem, "-l", lang, "--psm", "3",
+                 *(["-c", "textonly_pdf=1"] if text_only else []), "pdf"], timeout=180, **_place(image.parent))
     return image.with_suffix(".pdf")
 
 

@@ -6,18 +6,21 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { getDict, type Locale } from "@/lib/i18n";
-import { setHandoff, takeGiven } from "@/lib/pdf/browser";
+import { SAMPLES, setHandoff, takeGiven } from "@/lib/pdf/browser";
 import { runsAtOnce, sentencesFor } from "@/lib/sentence";
+import { loadList, saveList } from "@/lib/store";
 import { extensionsOf, tools } from "@/lib/tools";
 
 const text = {
   ar: {
     drop: "ضع ملفك هنا", pick: "أو اختره", run: "نفّذ", next: "تابع", enter: "أو اضغط", or: "أو", again: "ملفات أخرى",
     verb: "ماذا تريد أن تفعل", choice: "كيف", change: "تغيير الملفات", none: "لا توجد أداة تقبل هذا النوع من الملفات.",
+    trial: "هذا ملف تجريبي: اضغط Enter وشاهد النتيجة، أو ضع ملفك هنا.",
   },
   en: {
     drop: "Drop your files here", pick: "or choose them", run: "Do it", next: "Continue", enter: "or press", or: "or", again: "Other files",
     verb: "What to do", choice: "How", change: "Change files", none: "No tool accepts this kind of file.",
+    trial: "This is a sample file: press Enter to see the result, or drop your own here.",
   },
 };
 
@@ -45,18 +48,31 @@ export function HomeDesk({ locale }: { locale: Locale }) {
   const [verb, setVerb] = useState(0);
   const [choice, setChoice] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const used = () => { saveList("seen", ["sample"]).catch(() => {}); };
   const take = (list: File[]) => {
     if (!list.length) return;
+    used();
     setFiles(list); setChoice(0);
     // Several files are usually to be merged.
     setVerb(list.length > 1 ? Math.max(0, sentencesFor(list, locale).findIndex((s) => s.choices[0].slug === "merge-pdf")) : 0);
   };
-  useEffect(() => { takeGiven().then(take); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- "All tools…" in the quick menu, once
+  useEffect(() => {
+    (async () => {
+      const given = await takeGiven(); // "All tools…" in the quick menu
+      if (given.length) return take(given);
+      // Until the desk is used once, a sample file shows what it does.
+      if (!window.warqly?.load || (await loadList("seen")).includes("sample")) return;
+      const sample = await fetch("/sample.pdf").then((r) => (r.ok ? r.blob() : null)).catch(() => null);
+      if (!sample) return;
+      setFiles((now) => (now.length ? now : [new File([sample], SAMPLES[locale === "ar" ? 0 : 1], { type: "application/pdf" })]));
+    })();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once
 
   const sentences = files.length ? sentencesFor(files, locale) : [];
   const said = sentences[verb], chosen = said?.choices[choice];
   const go = (e: React.FormEvent) => {
     e.preventDefault();
+    used();
     setHandoff(files, { options: chosen.options, run: runsAtOnce(chosen, files.length, locale) });
     router.push(`/${locale}/${chosen.slug}`);
   };
@@ -100,6 +116,7 @@ export function HomeDesk({ locale }: { locale: Locale }) {
               ? <Slot label={L.choice} options={said.choices.map((c) => c.label)} value={choice} onChange={setChoice} />
               : chosen.label}
           </h1>
+          {SAMPLES.includes(files[0].name) && <p className="mt-2 text-muted">{L.trial}</p>}
           <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-3">
             <button autoFocus key={files.map((f) => f.name).join()} data-go className="btn-primary px-10 text-lg">{runsAtOnce(chosen, files.length, locale) ? L.run : L.next}</button>
             <span className="text-sm text-muted">{L.enter} <kbd className="font-sans font-semibold text-ink">Enter</kbd></span>

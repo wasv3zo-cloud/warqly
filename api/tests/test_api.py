@@ -58,7 +58,7 @@ def test_health_lists_tools(client):
     assert set(tools) == {"compress-pdf", "office-to-pdf", "protect-pdf", "unlock-pdf", "ocr-pdf", "pdf-to-word",
                           "pdf-to-jpg", "pdf-to-excel", "repair-pdf",
                           "redact-pdf", "compare-pdf", "pdf-to-pptx", "pdf-to-pdfa", "html-to-pdf", "merge-pdf",
-                          "pdf-to-markdown"}
+                          "pdf-to-markdown", "jpg-to-pdf", "slides-handout"}
 
 
 @pytest.mark.skipif(not TOOLS["compress-pdf"].is_available(), reason="Ghostscript not installed")
@@ -508,3 +508,102 @@ def test_tesseract_never_sees_an_arabic_path(tmp_path, monkeypatch, installed):
     given = [*seen["args"], seen["env"]["TESSDATA_PREFIX"]]
     assert all(a.isascii() for a in given), given
     assert (seen["cwd"] / given[-1] / "ara.traineddata").exists()
+
+
+def _photo(path, light):
+    """Paper with a hand's shadow across it, ink, blue, and light pencil."""
+    from PIL import Image, ImageChops, ImageDraw
+
+    page = Image.new("RGB", (800, 600), (206, 200, 188))
+    draw = ImageDraw.Draw(page)
+    for y, colour in ((100, (40, 40, 45)), (200, (50, 70, 160)), (300, light)):
+        draw.rectangle((100, y, 700, y + 12), fill=colour)
+    shadow = Image.linear_gradient("L").rotate(90).resize(page.size).point(lambda v: 150 + v * 105 // 255)
+    ImageChops.multiply(page, Image.merge("RGB", (shadow,) * 3)).save(path, quality=95)
+
+
+def test_a_photographed_page_comes_out_white_and_keeps_its_pencil(tmp_path):
+    from PIL import Image
+
+    from app.tools.images import cleaned
+
+    _photo(tmp_path / "p.jpg", light=(182, 177, 166))
+    page = cleaned(Image.open(tmp_path / "p.jpg"))
+    paper = [page.getpixel((x, 450)) for x in (120, 400, 680)]
+    assert min(min(p) for p in paper) > 238, paper  # as white under the shadow as beside it
+    for x in (120, 400, 680):
+        assert max(page.getpixel((x, 106))) < 70
+        r, _, b = page.getpixel((x, 206))
+        assert b > r + 60, "blue ink stays blue"
+        assert page.getpixel((x, 306))[0] < 235, "light pencil can still be seen"
+
+
+def test_iphone_photos_and_turned_photos(client, tmp_path):
+    from PIL import Image
+    from pillow_heif import register_heif_opener
+
+    register_heif_opener()
+    upright = Image.new("RGB", (300, 400), "white")
+    upright.paste("black", (0, 0, 300, 90))
+    upright.save(tmp_path / "a.heic", quality=70)
+    turned = Image.Exif()
+    turned[0x0112] = 6
+    upright.rotate(90, expand=True).save(tmp_path / "b.jpg", exif=turned)
+    files = [(n, (tmp_path / n).read_bytes(), "image/jpeg") for n in ("a.heic", "b.jpg")]
+    tid, _ = run(client, "jpg-to-pdf", files, {"pageSize": "fit", "margin": 0})
+    doc = pymupdf.open(stream=client.get(f"/tasks/{tid}/download").content)
+    assert [tuple(map(round, p.rect.br)) for p in doc] == [(300, 400), (300, 400)]
+    for page in doc:
+        pix = page.get_pixmap()
+        assert pix.pixel(150, 30)[0] < 40 and pix.pixel(150, 300)[0] > 215
+    run(client, "jpg-to-pdf", [("x.jpg", b"not a picture", "image/jpeg")], expect="failed")
+
+
+@pytest.mark.parametrize("rtl", [True, False])
+def test_handout_puts_the_first_slide_where_reading_starts(client, rtl):
+    slides = pymupdf.open()
+    for n in range(6):
+        slides.new_page(width=960, height=540).insert_text((400, 300), f"S{n + 1}", fontsize=90)
+    pdf = slides.tobytes()
+
+    def handout(**opts):
+        tid, _ = run(client, "slides-handout", [("محاضرة.pdf", pdf, "application/pdf")], {"rtl": rtl, **opts})
+        doc = pymupdf.open(stream=client.get(f"/tasks/{tid}/download").content)
+        return doc, {w[4]: ((w[0] + w[2]) / 2, (w[1] + w[3]) / 2) for w in doc[0].get_text("words")}
+
+    doc, at = handout(layout="four")
+    assert doc.page_count == 2 and doc[0].rect.width > doc[0].rect.height  # wide slides turn the sheet
+    assert (at["S1"][0] > at["S2"][0]) is rtl and abs(at["S1"][1] - at["S2"][1]) < 1 and at["S3"][1] > at["S1"][1]
+    doc, at = handout(layout="three-lines")
+    assert doc.page_count == 2 and (at["S1"][0] > doc[0].rect.width / 2) is rtl
+    doc, at = handout(layout="two-lines")
+    assert doc.page_count == 3 and list(at) == ["S1", "S2"]
+    assert handout(layout="two-lines", preview=True)[0].page_count == 1
+
+
+@pytest.mark.skipif(not (TOOLS["ocr-pdf"].is_available() and TOOLS["compress-pdf"].is_available()), reason="needs Tesseract and Ghostscript")
+def test_text_that_copies_as_rubbish_is_repaired(client, tmp_path):
+    import pikepdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_htmlbox(pymupdf.Rect(60, 60, 535, 400), "<p style='direction:rtl;font-size:20px'>تهدف هذه الدراسة إلى التعرف على واقع إدارة المعرفة في المكتبات الجامعية</p>")
+    doc.save(tmp_path / "ok.pdf")
+    with pikepdf.open(tmp_path / "ok.pdf") as broken:  # the font no longer says which letter each shape is
+        for obj in broken.objects:
+            if isinstance(obj, pikepdf.Dictionary) and "/ToUnicode" in obj:
+                del obj["/ToUnicode"]
+        broken.save(tmp_path / "broken.pdf")
+
+    def found(data):
+        text = "".join(pymupdf.open(stream=data)[0].get_text().split())
+        return sum(word in text or word[::-1] in text for word in ("الدراسة", "التعرف", "المعرفة", "المكتبات"))
+
+    data = (tmp_path / "broken.pdf").read_bytes()
+    assert found(data) == 0
+    tid, _ = run(client, "ocr-pdf", [("بحث.pdf", data, "application/pdf")], {"lang": "ara", "repair": True})
+    fixed = client.get(f"/tasks/{tid}/download").content
+    assert found(fixed) >= 3
+    before, after = (pymupdf.open(stream=d)[0].get_pixmap(dpi=100) for d in (data, fixed))
+    off = sum(abs(a - b) > 90 for a, b in zip(before.samples, after.samples))
+    assert off < len(before.samples) * 0.01, "the page looks the same"
