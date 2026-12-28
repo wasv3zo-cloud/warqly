@@ -316,6 +316,25 @@ async function rotate(files: InputFile[], opts: RotateOptions): Promise<OutputFi
 
 const A4: [number, number] = [595.28, 841.89];
 
+/** How far clockwise a photo must turn to stand upright: phones store it lying down, with a note (EXIF tag 0x0112). */
+function photoTurn(bytes: ArrayBuffer): 0 | 90 | 180 | 270 {
+  const view = new DataView(bytes);
+  try {
+    for (let at = 2; view.getUint8(at) === 0xff && view.getUint8(at + 1) !== 0xda; at += 2 + view.getUint16(at + 2)) {
+      if (view.getUint8(at + 1) !== 0xe1 || view.getUint32(at + 4) !== 0x45786966) continue; // "Exif"
+      const tiff = at + 10;
+      const little = view.getUint16(tiff) === 0x4949;
+      const list = tiff + view.getUint32(tiff + 4, little);
+      for (let i = 0; i < view.getUint16(list, little); i++) {
+        const entry = list + 2 + i * 12;
+        // shortcut: the mirrored values (2, 4, 5, 7) are left as they are; add them if some camera app writes them
+        if (view.getUint16(entry, little) === 0x0112) return ({ 3: 180, 6: 90, 8: 270 } as const)[view.getUint16(entry + 8, little)] ?? 0;
+      }
+    }
+  } catch {} // cut short: no note to read
+  return 0;
+}
+
 async function imagesToPdf(files: InputFile[], opts: ImagesOptions): Promise<OutputFile[]> {
   const doc = await PDFDocument.create();
   for (const file of files) {
@@ -327,19 +346,20 @@ async function imagesToPdf(files: InputFile[], opts: ImagesOptions): Promise<Out
       throw new UserError("wrongType");
     }
 
+    const turn = isPng ? 0 : photoTurn(file.bytes);
+    const [iw, ih] = turn % 180 ? [image.height, image.width] : [image.width, image.height]; // as it is seen
     const m = opts.margin;
-    if (opts.pageSize === "fit") {
-      const page = doc.addPage([image.width + m * 2, image.height + m * 2]);
-      page.drawImage(image, { x: m, y: m, width: image.width, height: image.height });
-    } else {
-      // Landscape images get a landscape A4 page.
-      const [w, h] = image.width > image.height ? [A4[1], A4[0]] : A4;
-      const page = doc.addPage([w, h]);
-      const scale = Math.min((w - m * 2) / image.width, (h - m * 2) / image.height, 1);
-      const dw = image.width * scale;
-      const dh = image.height * scale;
-      page.drawImage(image, { x: (w - dw) / 2, y: (h - dh) / 2, width: dw, height: dh });
-    }
+    // Landscape images get a landscape A4 page.
+    const [w, h] = opts.pageSize === "fit" ? [iw + m * 2, ih + m * 2] : iw > ih ? [A4[1], A4[0]] : A4;
+    const scale = Math.min((w - m * 2) / iw, (h - m * 2) / ih, 1);
+    const [dw, dh] = [iw * scale, ih * scale];
+    const [x, y] = [(w - dw) / 2, (h - dh) / 2];
+    doc.addPage([w, h]).drawImage(image, {
+      // pdf-lib turns a picture round its lower left corner, so that corner moves
+      x: turn >= 180 ? x + dw : x,
+      y: turn === 90 || turn === 180 ? y + dh : y,
+      width: image.width * scale, height: image.height * scale, rotate: degrees(-turn),
+    });
   }
   return [{ name: "images.pdf", bytes: await doc.save() }];
 }

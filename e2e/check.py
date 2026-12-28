@@ -35,6 +35,14 @@ def unlocks(password):
         return False
 
 
+def upright(page):
+    """A phone photo of a page that is dark along its top and left, and nowhere else."""
+    pix = page.get_pixmap(dpi=72)
+    box = pymupdf.Rect(page.get_image_info()[0]["bbox"])
+    dark = lambda x, y: pix.pixel(int(box.x0 + box.width * x), int(box.y0 + box.height * y))[0] < 90
+    return box.height > box.width and dark(.9, .1) and dark(.1, .9) and not dark(.9, .9)
+
+
 sheet = openpyxl.load_workbook(OUT / "pdf-to-excel.xlsx").active
 values = [c for row in sheet.iter_rows(values_only=True) for c in row]
 word = docx.Document(OUT / "pdf-to-word.docx")
@@ -47,7 +55,7 @@ CHECKS = {
     "remove-pages": pdf("remove-pages").page_count == 4 and "الصفحة 2" not in text(pdf("remove-pages")),
     "extract-pages": pdf("extract-pages").page_count == 3,
     "rotate-pdf": pdf("rotate-pdf")[0].rotation == 90,
-    "jpg-to-pdf": pdf("jpg-to-pdf").page_count == 2,
+    "jpg-to-pdf": pdf("jpg-to-pdf").page_count == 5 and all(upright(pdf("jpg-to-pdf")[n]) for n in (2, 3, 4)),
     "page-numbers": differs(pdf("page-numbers"), 0, "01.pdf"),
     "watermark": differs(pdf("watermark"), 0, "04.pdf"),
     "compress-pdf": (OUT / "compress-pdf.pdf").stat().st_size < (IN / "photo.pdf").stat().st_size / 2,

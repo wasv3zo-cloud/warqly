@@ -19,7 +19,7 @@ const CASES = [
   ["remove-pages", f("01.pdf"), (p) => pages(p, "2")],
   ["extract-pages", f("01.pdf"), (p) => pages(p, "1, 3-4")],
   ["rotate-pdf", f("04.pdf")],
-  ["jpg-to-pdf", f("12.png", "13.png")],
+  ["jpg-to-pdf", f("12.png", "13.png", "15.jpg", "16.jpg", "17.jpg")],
   ["page-numbers", f("01.pdf")],
   ["watermark", f("04.pdf"), (p) => p.locator("aside input").first().fill("سري للغاية")],
   ["compress-pdf", f("photo.pdf")],

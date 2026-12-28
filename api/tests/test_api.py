@@ -84,34 +84,55 @@ def test_compress_to_target_size(client):
     assert len(client.get(f"/tasks/{tid}/download").content) <= 1024 * 1024
 
 
-def test_target_size_stops_at_the_first_step_that_fits(tmp_path, monkeypatch):
-    """The sharpest version under the limit wins; Ghostscript is replaced by fixed sizes."""
+def test_target_size_takes_the_sharpest_step_that_fits(tmp_path, monkeypatch):
+    """Ghostscript is replaced by fixed sizes, one for each step."""
     from app.tools import compress
 
-    sizes = iter([900, 700, 450, 300, 200, 100])  # bytes written by each step, best quality first
+    steps = compress.TARGET_STEPS
+    size = {step: 900 - 50 * i for i, step in enumerate(steps)}
     calls = []
 
-    def fake_gs(_gs, _src, dest, preset, dpi=None):
-        calls.append((preset, dpi))
-        dest.write_bytes(b"x" * next(sizes))
+    def fake(_gs, _src, dest, *step):
+        calls.append(step)
+        dest.write_bytes(b"x" * size[step])
 
-    monkeypatch.setattr(compress, "_gs", fake_gs)
-    src = tmp_path / "in.pdf"
+    monkeypatch.setattr(compress, "_step", fake)
+    src, dest = tmp_path / "in.pdf", tmp_path / "out.pdf"
     src.write_bytes(b"x" * 1000)
-    dest = tmp_path / "out.pdf"
-    compress._to_target("gs", src, dest, 500, tmp_path)
-    assert dest.stat().st_size == 450 and len(calls) == 3
-
-    # A limit no step reaches hands back the smallest file made, never the original.
-    sizes = iter([900, 700, 450, 300, 200, 100])
-    calls.clear()
-    compress._to_target("gs", src, dest, 50, tmp_path)
-    assert dest.stat().st_size == 100 and len(calls) == len(compress.TARGET_STEPS)
+    for limit in range(150, 1000, 10):
+        calls.clear()
+        compress._to_target("gs", src, dest, limit, tmp_path)
+        fits = [s for s in size.values() if s <= limit]
+        # A limit no step reaches hands back the smallest file made, never the original.
+        assert dest.stat().st_size == (max(fits) if fits else min(size.values())), limit
+        assert len(calls) <= 4
 
     # A file already under the limit is copied untouched.
     calls.clear()
     compress._to_target("gs", src, dest, 5000, tmp_path)
     assert dest.read_bytes() == src.read_bytes() and not calls
+
+
+@pytest.mark.skipif(not TOOLS["compress-pdf"].is_available(), reason="Ghostscript not installed")
+def test_a_size_limit_is_used_and_not_wasted(tmp_path):
+    """Photos of 6 MB under a 3 MB limit used to come back as 0.4 MB."""
+    import random
+
+    import pymupdf
+    from PIL import Image
+
+    from app.tools import compress
+
+    doc = pymupdf.open()
+    for n in range(2):
+        noise = Image.frombytes("RGB", (375, 500), random.Random(n).randbytes(375 * 500 * 3))
+        noise.resize((3000, 4000), Image.BICUBIC).save(tmp_path / "p.jpg", quality=95)
+        doc.new_page().insert_image(pymupdf.Rect(20, 20, 575, 760), filename=tmp_path / "p.jpg")
+    src, dest = tmp_path / "in.pdf", tmp_path / "out.pdf"
+    doc.save(src)
+    limit = src.stat().st_size // 2
+    compress._to_target(compress.ghostscript(), src, dest, limit, tmp_path)
+    assert limit * 0.6 < dest.stat().st_size <= limit
 
 
 @pytest.mark.skipif(not TOOLS["office-to-pdf"].is_available(), reason="LibreOffice not installed")

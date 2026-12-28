@@ -108,7 +108,7 @@ def run_ghostscript(args: list[str], src: Path, dest: Path, timeout: int = 180) 
     so the file is checked first and its pages are counted after."""
     pages = pdf_pages(src)
     try:
-        run_program([*args, gs_output(dest), str(src)], timeout)
+        run_program([args[0], gs_output(dest), *args[1:], str(src)], timeout)
     except subprocess.TimeoutExpired as exc:
         raise ToolUserError("timeout") from exc
     except subprocess.CalledProcessError as exc:
