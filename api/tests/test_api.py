@@ -2,6 +2,7 @@
 import dataclasses
 import io
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -713,3 +714,6 @@ def test_redaction_reaches_what_a_reader_does_not_see(client):
     assert b"Salem" not in streams and b"secret" not in streams
     left = pymupdf.open(stream=out)[0].get_text()
     assert "4567" not in left and "2026-12-28" in left
+    from app.tools.pdf_more import PATTERNS
+    for number in ("+966 55 123 4567", "966 55 123 4567+"):  # the second is how an Arabic line gives it
+        assert re.search(PATTERNS["phones"], number).group() == number

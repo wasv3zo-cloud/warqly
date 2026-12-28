@@ -24,7 +24,8 @@ from .pdf_extra import _open
 PATTERNS = {
     "emails": r"[\w.+-]+@[\w-]+\.[\w.-]+",
     # 9 to 15 digits, however they are set apart: "(055) 123-4567", "055.123.4567". A date has eight.
-    "phones": r"(?<!\d)[+(]{0,2}\d(?:[ \t().\-\u2010-\u2015/]{0,3}\d){8,14}(?!\d)",
+    # In an Arabic line the + may be read after the number.
+    "phones": r"(?<!\d)[+(]{0,2}\d(?:[ \t().\-\u2010-\u2015/]{0,3}\d){8,14}(?!\d)\+?",
     "ids": r"(?<!\d)[12](?:[ .\-]?\d){9}(?!\d)",  # Saudi national ID / iqama: 10 digits starting 1 or 2
 }
 

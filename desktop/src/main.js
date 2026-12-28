@@ -139,6 +139,7 @@ function createWindow(slug) {
     show: false,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
+      backgroundThrottling: false,  // page pictures are drawn frame by frame, and frames stop while minimised
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,

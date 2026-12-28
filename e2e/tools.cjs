@@ -256,6 +256,14 @@ const CASES = [
     await page.goto(`${origin}/ar/organize-pdf/`);  // a locked file says so, instead of loading for ever
     await page.locator('input[type="file"]').first().setInputFiles(f("10.pdf"));
     if (!/محمي بكلمة مرور/.test(await page.locator("section [role=alert]").first().innerText({ timeout: 20000 }).catch(() => "nothing"))) errors.push("organize: no word about a locked file");
+
+    const main = (act) => app.evaluate(({ BrowserWindow }, a) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("http"))[a](), act);
+    await page.goto(`${origin}/ar/organize-pdf/`);  // pages are drawn while the window is out of sight too
+    await main("hide");
+    await page.locator('input[type="file"]').first().setInputFiles(f("04.pdf"));
+    await page.waitForTimeout(3000);
+    if (!(await page.locator("section li img").count())) errors.push("organize: nothing drawn while the window is hidden");
+    await main("show");
   }
   if (!process.env.ONLY) {  // a locked file among good ones: an error that names it, not an empty PDF
     await page.goto(`${origin}/ar/compress-pdf/`);
