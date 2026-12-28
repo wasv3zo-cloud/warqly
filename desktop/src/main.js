@@ -399,7 +399,14 @@ ipcMain.handle("warqly:result", async (_e, action, source, name, bytes) => {
           title: "حفظ الملف", defaultPath: path.join(home, name), filters: [{ name: extOf(name).slice(1).toUpperCase(), extensions: [extOf(name).slice(1)] }],
         });
       if (!filePath) return null;
-      fs.writeFileSync(filePath, bytes);
+      const part = `${filePath}.part`;  // a full disk must not cost the user the file being replaced
+      try {
+        fs.writeFileSync(part, bytes);
+        fs.renameSync(part, filePath);
+      } catch (err) {
+        fs.rmSync(part, { force: true });
+        throw err;
+      }
       savedPath = filePath;
     } else {
       try {
@@ -551,7 +558,7 @@ app.whenReady().then(async () => {
   const splash = quiet ? null : showLoading();
   try {
     const [uiPort, apiPort] = await Promise.all([freePort(), freePort()]);
-    uiBase = await startStaticServer(paths.web, uiPort);
+    uiBase = await startStaticServer(paths.web, uiPort, apiPort);
     const key = crypto.randomBytes(24).toString("hex");  // part of the address: the engine refuses requests without it
     config.apiUrl = `http://127.0.0.1:${apiPort}/${key}`;
     startApi(apiPort, uiBase, key);

@@ -263,6 +263,18 @@ FunctionEnd
 ; The folder is tried before anything is removed or copied.
 Function Chosen
   ${NSD_GetText} $PATH $1
+  ${If} $1 != ""  ; a folder typed by hand may be another program's, whose files have the same names as ours
+    StrCpy $2 $1 1 -1
+    ${If} $2 == "\"
+      StrCpy $1 $1 -1
+    ${EndIf}
+    ${GetFileName} $1 $2
+    ${If} $2 != "Warqly"
+    ${AndIfNot} ${FileExists} "$1\Warqly.exe"
+      StrCpy $1 "$1\Warqly"
+      ${NSD_SetText} $PATH $1
+    ${EndIf}
+  ${EndIf}
   StrCpy $INSTDIR $1
   ${If} $INSTDIR != $1
   ${OrIf} $1 == ""

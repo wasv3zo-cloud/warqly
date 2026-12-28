@@ -34,7 +34,7 @@ function freePort() {
 }
 
 /** What a page may run and reach: this app's own files and engine, and only the inline scripts it was built with. */
-function policyFor(html) {
+function policyFor(html, enginePort) {
   const inline = [...html.toString("utf8").matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)]
     .map(([, code]) => `'sha256-${crypto.createHash("sha256").update(code).digest("base64")}'`);
   return [
@@ -44,7 +44,7 @@ function policyFor(html) {
     "img-src 'self' blob: data:",
     "font-src 'self' blob: data:",
     "worker-src 'self' blob:",
-    "connect-src 'self' blob: data: http://127.0.0.1:*",
+    "connect-src 'self' blob: data: http://127.0.0.1:" + enginePort,
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",
@@ -52,7 +52,7 @@ function policyFor(html) {
 }
 
 /** Serves `root` on 127.0.0.1; "/ar/merge-pdf/" maps to "ar/merge-pdf/index.html". */
-function startStaticServer(root, port) {
+function startStaticServer(root, port, enginePort) {
   const base = path.resolve(root);
   const server = http.createServer((req, res) => {
     let rel;
@@ -76,7 +76,7 @@ function startStaticServer(root, port) {
         return;
       }
       const type = TYPES[path.extname(file)] || "application/octet-stream";
-      res.writeHead(200, type === TYPES[".html"] ? { "Content-Type": type, "Content-Security-Policy": policyFor(data) } : { "Content-Type": type });
+      res.writeHead(200, type === TYPES[".html"] ? { "Content-Type": type, "Content-Security-Policy": policyFor(data, enginePort) } : { "Content-Type": type });
       res.end(data);
     });
   });
