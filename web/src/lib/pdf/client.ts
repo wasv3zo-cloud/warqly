@@ -24,6 +24,12 @@ function getWorker(): Worker {
       pending.get(e.data.id)?.resolve(e.data);
       pending.delete(e.data.id);
     };
+    worker.onerror = () => { // it died, most likely out of memory: say so instead of waiting for ever
+      worker?.terminate();
+      worker = null;
+      for (const [id, { resolve }] of pending) resolve({ id, ok: false, code: "unknown" });
+      pending.clear();
+    };
   }
   return worker;
 }

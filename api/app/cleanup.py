@@ -4,12 +4,13 @@ from __future__ import annotations
 import logging
 import shutil
 import tempfile
+from datetime import timedelta
 from pathlib import Path
 
 from sqlalchemy import select
 
 from .config import settings
-from .db import SessionLocal, Task, utcnow
+from .db import SessionLocal, Task, TaskStatus, utcnow
 from .storage import get_storage
 
 log = logging.getLogger("warqly.cleanup")
@@ -32,7 +33,9 @@ def _sweep(db) -> None:
 
 def delete_expired() -> int:
     with SessionLocal() as db:
-        expired = db.scalars(select(Task).where(Task.expires_at < utcnow())).all()
+        # One still at work is left alone, a day at most: its time starts again when it is done.
+        waiting = Task.status.in_((TaskStatus.queued, TaskStatus.processing))
+        expired = db.scalars(select(Task).where(Task.expires_at < utcnow(), ~waiting | (Task.expires_at < utcnow() - timedelta(days=1)))).all()
         for task in expired:
             delete_task(db, task)
         db.commit()

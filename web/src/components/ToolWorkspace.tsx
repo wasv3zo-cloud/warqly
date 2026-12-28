@@ -180,7 +180,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
     wrongPassword: t.wrongPassword, tooLarge: t.tooLarge, tooManyFiles: t.tooManyFiles, timeout: t.timeout,
     convertFailed: t.convertFailed, toolUnavailable: t.toolUnavailable, serverDown: t.serverDown,
     tooManyPages: t.tooManyPages, ocrLanguageMissing: t.ocrLanguageMissing, noText: t.noText, someNotFound: t.someNotFound,
-    nothingFound: t.nothingFound,
+    nothingFound: t.nothingFound, picturePages: t.picturePages,
   };
   const errorMessage = (code: string) =>
     code === "toolUnavailable" && ["office-to-pdf", "workflow"].includes(tool.slug) && isDesktop()

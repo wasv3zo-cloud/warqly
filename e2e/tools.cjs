@@ -21,7 +21,7 @@ const CASES = [
   ["rotate-pdf", f("04.pdf")],
   ["jpg-to-pdf", f("12.png", "13.png", "15.jpg", "16.jpg", "17.jpg", "18.heic")],
   ["slides-handout", f("01.pdf")],
-  ["page-numbers", f("01.pdf"), (p) => p.getByRole("button", { name: "١٢٣" }).click()],
+  ["page-numbers", f("21.pdf"), (p) => p.getByRole("button", { name: "١٢٣" }).click()],
   ["watermark", f("04.pdf"), (p) => p.locator("aside input").first().fill("سري للغاية")],
   ["compress-pdf", f("photo.pdf")],
   ["office-to-pdf", f("office.docx")],
@@ -32,7 +32,7 @@ const CASES = [
   ["pdf-to-jpg", f("01.pdf")],
   ["pdf-to-excel", f("02.pdf")],
   ["repair-pdf", f("09.pdf")],
-  ["organize-pdf", f("01.pdf"), async (p) => { await p.getByRole("button", { name: "إزالة" }).first().click(); }],
+  ["organize-pdf", f("20.pdf"), async (p) => { await p.locator("section li img").nth(319).waitFor({ timeout: 90000 }); await p.getByRole("button", { name: "إزالة" }).first().click(); }],
   ["sign-pdf", f("08.pdf"), async (p) => {
     await p.locator('input[type="file"]').last().setInputFiles(f("14.png"));
   }],
@@ -244,6 +244,18 @@ const CASES = [
     if (await order() !== "05.pdf 06.pdf 04.pdf") errors.push(`dragged: ${await order()}`);
     await cards.nth(2).getByRole("button", { name: "تحريك للأعلى" }).click();
     if (await order() !== "05.pdf 04.pdf 06.pdf") errors.push(`arrow: ${await order()}`);
+  }
+  if (!process.env.ONLY) {  // two files of one name, from two folders: both come back
+    await page.goto(`${origin}/ar/rotate-pdf/`);
+    const two = ["04.pdf", "05.pdf"].map((n) => ({ name: "محاضرة.pdf", mimeType: "application/pdf", buffer: fs.readFileSync(f(n)[0]) }));
+    await page.locator('input[type="file"]').first().setInputFiles(two);
+    await page.locator("[data-run]").click();
+    await page.getByRole("button", { name: "حفظ باسم" }).click();
+    for (let i = 0; i < 50 && !fs.existsSync(path.join(out, "rotate-pdf.zip")); i++) await page.waitForTimeout(100);
+
+    await page.goto(`${origin}/ar/organize-pdf/`);  // a locked file says so, instead of loading for ever
+    await page.locator('input[type="file"]').first().setInputFiles(f("10.pdf"));
+    if (!/محمي بكلمة مرور/.test(await page.locator("section [role=alert]").first().innerText({ timeout: 20000 }).catch(() => "nothing"))) errors.push("organize: no word about a locked file");
   }
   if (!process.env.ONLY) {  // a locked file among good ones: an error that names it, not an empty PDF
     await page.goto(`${origin}/ar/compress-pdf/`);

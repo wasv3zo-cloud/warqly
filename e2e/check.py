@@ -27,6 +27,13 @@ def differs(doc, page, source):
     return doc[page].get_pixmap(dpi=50).samples != pymupdf.open(IN / source)[page].get_pixmap(dpi=50).samples
 
 
+def numbered(page):
+    """Ink in the middle of the bottom edge, as the reader sees the page."""
+    r = page.rect
+    dots = page.get_pixmap(clip=pymupdf.Rect(r.width / 2 - 30, r.height - 45, r.width / 2 + 30, r.height - 15), dpi=100).samples
+    return min(dots) < 120
+
+
 def unlocks(password):
     try:
         with pikepdf.open(OUT / "protect-pdf.pdf", password=password):
@@ -57,7 +64,7 @@ CHECKS = {
     "rotate-pdf": pdf("rotate-pdf")[0].rotation == 90,
     "jpg-to-pdf": pdf("jpg-to-pdf").page_count == 6 and all(upright(pdf("jpg-to-pdf")[n]) for n in (2, 3, 4, 5)),
     "slides-handout": pdf("slides-handout").page_count == -(-pymupdf.open(IN / "01.pdf").page_count // 4) and pdf("slides-handout")[0].rect.width < 600,
-    "page-numbers": differs(pdf("page-numbers"), 0, "01.pdf"),
+    "page-numbers": all(numbered(p) for p in pdf("page-numbers")),  # on a cropped page and on a turned one
     "watermark": differs(pdf("watermark"), 0, "04.pdf"),
     "compress-pdf": (OUT / "compress-pdf.pdf").stat().st_size < (IN / "photo.pdf").stat().st_size / 2,
     "office-to-pdf": "مرحبا بالعالم" in text(pdf("office-to-pdf")),
@@ -68,7 +75,8 @@ CHECKS = {
     "pdf-to-jpg": len(zipfile.ZipFile(OUT / "pdf-to-jpg.zip").namelist()) == 5,
     "pdf-to-excel": 380 in values and "المنتج" in values,
     "repair-pdf": pdf("repair-pdf").page_count == 5 and not pdf("repair-pdf").is_repaired,
-    "organize-pdf": pdf("organize-pdf").page_count == 4,
+    "organize-pdf": pdf("organize-pdf").page_count == 319,  # every page but the one taken out
+    "two files of one name": len(set(zipfile.ZipFile(OUT / "rotate-pdf.zip").namelist())) == 2,
     "sign-pdf": len(pdf("sign-pdf")[0].get_images()) == 1,
     "edit-pdf": differs(pdf("edit-pdf"), 0, "04.pdf"),
     "crop-pdf": pdf("crop-pdf")[0].rect.width < pymupdf.open(IN / "04.pdf")[0].rect.width,

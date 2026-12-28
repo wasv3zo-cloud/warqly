@@ -4,13 +4,15 @@ from __future__ import annotations
 import difflib
 import re
 import unicodedata
+from itertools import groupby
 from pathlib import Path
 from urllib.parse import unquote
 
+import pikepdf
 import pymupdf
 from pptx import Presentation
 from pptx.util import Emu
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from .arabic_text import is_arabic, lines_on
 from .base import ServerTool, ToolUserError, run_ghostscript
@@ -21,16 +23,20 @@ from .pdf_extra import _open
 
 PATTERNS = {
     "emails": r"[\w.+-]+@[\w-]+\.[\w.-]+",
-    "phones": r"(?:\+?966|0)?5\d{8}|\+?\d[\d -]{8,}\d",
-    "ids": r"\b[12]\d{9}\b",  # Saudi national ID / iqama: 10 digits starting 1 or 2
+    # 9 to 15 digits, however they are set apart: "(055) 123-4567", "055.123.4567". A date has eight.
+    "phones": r"(?<!\d)[+(]{0,2}\d(?:[ \t().\-\u2010-\u2015/]{0,3}\d){8,14}(?!\d)",
+    "ids": r"(?<!\d)[12](?:[ .\-]?\d){9}(?!\d)",  # Saudi national ID / iqama: 10 digits starting 1 or 2
 }
 
 
 class RedactOptions(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
     words: str = Field("", max_length=2000)  # one phrase per line or comma
     emails: bool = False
     phones: bool = False
     ids: bool = False
+    skip_pictures: bool = Field(False, alias="skipPictures")  # pages that are only a picture: nothing on them can be found
 
 
 FOLD = str.maketrans("أإآٱىة٠١٢٣٤٥٦٧٨٩", "اااايه0123456789", "ـ")
@@ -65,6 +71,51 @@ def _find(page: pymupdf.Page, patterns: list[re.Pattern]) -> list[list[pymupdf.R
     return hits
 
 
+def _unread_picture(page: pymupdf.Page) -> bool:
+    """A picture large enough to hold writing (a scan, an ID card) with no text of its own over it."""
+    words = [pymupdf.Rect(w[:4]) for w in page.get_text("words")]
+    whole = page.rect.get_area()
+    for info in page.get_image_info():
+        place = pymupdf.Rect(info["bbox"]) & page.rect
+        if not place.is_empty and place.get_area() > 0.08 * whole and not any(place.contains(w.tl) and place.contains(w.br) for w in words):
+            return True
+    return False
+
+
+def _forget_spelling(path: Path) -> None:
+    """Removes the letters a PDF writes beside its drawn shapes (/ActualText, /Alt): they stay when the shapes go."""
+    keys = ("/ActualText", "/Alt", "/E")
+
+    def strip(value, depth: int = 0) -> None:
+        if isinstance(value, pikepdf.Dictionary):
+            for key in keys:
+                if key in value:
+                    del value[key]
+        if depth < 6 and isinstance(value, (pikepdf.Dictionary, pikepdf.Array)):
+            for part in (value.values() if isinstance(value, pikepdf.Dictionary) else value):
+                if not getattr(part, "is_indirect", False):
+                    strip(part, depth + 1)
+
+    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+        for page in pdf.pages:
+            page.contents_coalesce()  # a mark may open in one part and close in the next
+        for obj in pdf.objects:
+            if isinstance(obj, pikepdf.Stream):
+                strip(obj.stream_dict)
+                if obj.get("/Subtype") != "/Image" and any(key.encode() in obj.read_bytes() for key in keys[:2]):
+                    try:
+                        parts = list(pikepdf.parse_content_stream(obj))
+                    except pikepdf.PdfError:
+                        continue  # not a page's content
+                    for part in parts:
+                        for operand in part.operands:
+                            strip(operand)
+                    obj.write(pikepdf.unparse_content_stream(parts))
+            else:
+                strip(obj)
+        pdf.save(path)
+
+
 def _redact_unseen(doc: pymupdf.Document, patterns: list[re.Pattern]) -> None:
     """The same words where no page shows them: file details, attachments, bookmarks, links, accessibility text."""
     def hidden(text: str) -> bool:
@@ -73,7 +124,8 @@ def _redact_unseen(doc: pymupdf.Document, patterns: list[re.Pattern]) -> None:
     doc.set_toc([[level, "█████" if hidden(title) else title, page] for level, title, page in doc.get_toc()])
     for page in doc:
         for link in page.get_links():
-            if hidden(unquote(link.get("uri") or link.get("file") or "")):
+            target = unquote(link.get("uri") or link.get("file") or "")
+            if hidden(target) or hidden(target.replace("+", " ")):
                 page.delete_link(link)
     # Images' descriptions and the text copies made for screen readers live in this tree.
     doc.xref_set_key(doc.pdf_catalog(), "StructTreeRoot", "null")
@@ -93,6 +145,12 @@ def redact(inputs: list[Path], workdir: Path, opts: RedactOptions) -> list[Path]
         doc.bake()  # comments and form fields become page content, so the search below sees them too
         if not any(page.get_text().strip() for page in doc):
             raise ToolUserError("noText")
+        layers = doc.get_ocgs()
+        if layers:  # words on a layer that is switched off are still in the file: search them too
+            doc.set_layer(-1, on=list(layers), off=[])
+            doc = pymupdf.open("pdf", doc.tobytes())  # only a fresh copy shows them
+        if not opts.skip_pictures and any(map(_unread_picture, doc)):
+            raise ToolUserError("picturePages")  # the same word may stand there, in plain sight
         for page in doc:
             for i, rects in enumerate(_find(page, patterns)):
                 found[i] += len(rects)
@@ -104,8 +162,11 @@ def redact(inputs: list[Path], workdir: Path, opts: RedactOptions) -> list[Path]
         if not any(found):
             raise ToolUserError("nothingFound")
         _redact_unseen(doc, patterns)
+        if layers:
+            doc.set_layer(-1, on=[x for x, layer in layers.items() if layer["on"]], off=[x for x, layer in layers.items() if not layer["on"]])
         dest = workdir / f"{src.stem}_redacted.pdf"
         doc.save(dest, garbage=4, deflate=True)
+    _forget_spelling(dest)
     return [dest]
 
 
@@ -133,20 +194,22 @@ def compare(inputs: list[Path], workdir: Path, _opts: CompareOptions) -> list[Pa
     old_path, new_path = inputs[0], inputs[1]
     with _open(old_path) as old, _open(new_path) as new:
         a, b = _words(old), _words(new)
-        def mark(doc, pno, rect, color):
-            page = doc[pno]  # keep the page alive while its annotation is edited
-            annot = page.add_highlight_annot(rect)
-            annot.set_colors(stroke=color)
-            annot.update()
+        def mark(doc, words, color):  # one highlight a page: one a word took minutes on a long file
+            for pno, group in groupby(words, key=lambda word: word[0]):
+                page = doc[pno]  # keep the page alive while its annotation is edited
+                annot = page.add_highlight_annot([rect for _, rect, _ in group])
+                annot.set_colors(stroke=color)
+                annot.update()
 
+        removed, added = [], []
         sm = difflib.SequenceMatcher(None, [w[2] for w in a], [w[2] for w in b], autojunk=False)
         for tag, i1, i2, j1, j2 in sm.get_opcodes():
             if tag in ("delete", "replace"):
-                for pno, rect, _ in a[i1:i2]:
-                    mark(old, pno, rect, (1, 0.55, 0.55))
+                removed += a[i1:i2]
             if tag in ("insert", "replace"):
-                for pno, rect, _ in b[j1:j2]:
-                    mark(new, pno, rect, (0.55, 0.9, 0.6))
+                added += b[j1:j2]
+        mark(old, removed, (1, 0.55, 0.55))
+        mark(new, added, (0.55, 0.9, 0.6))
         old.bake()  # highlights become page content, so show_pdf_page keeps them
         new.bake()
         out = pymupdf.open()
@@ -251,15 +314,39 @@ def html_to_pdf(inputs: list[Path], workdir: Path, _opts: HtmlOptions) -> list[P
         _rtl_lists(story)
     draft = workdir / "draft.pdf"  # Windows keeps this file locked while `writer` lives, so save elsewhere
     writer = pymupdf.DocumentWriter(str(draft))
-    box = pymupdf.paper_rect("a4") + (40, 40, -40, -40)
-    more = True
+    a4 = pymupdf.paper_rect("a4")
+
+    def place(tall: int) -> tuple[pymupdf.Rect, int, tuple]:
+        sheet = pymupdf.Rect(0, 0, a4.x1, a4.y1 * tall)
+        if sheet.y1 > 14400:  # the tallest page a PDF may have
+            raise ToolUserError("convertFailed")
+        return sheet, *story.place(sheet + (40, 40, -40, -40))
+
+    # A table cell or a letter taller than a page can't be cut: MuPDF would try it again for ever. So when a page
+    # looks like the one before it, what is left of the text is measured; a page that took nothing goes, for a taller one.
+    more, last, rest, tall, stuck, pages = True, None, None, 1, [], 0
     while more:
-        dev = writer.begin_page(pymupdf.paper_rect("a4"))
-        more, _ = story.place(box)
+        sheet, more, filled = place(1)
+        if more and (rest is not None or filled == last):
+            left = story.place(pymupdf.Rect(40, 40, 555, 1e6))[1][3]
+            if rest is not None and left > rest - 1:
+                stuck.append(pages - 1)
+                tall *= 2
+            else:
+                tall, rest = 1, left
+            looks_same = filled == last
+            sheet, more, filled = place(tall)
+            if tall == 1 and not looks_same:
+                rest = None
+        last = filled
+        pages += 1
+        dev = writer.begin_page(sheet)
         story.draw(dev)
         writer.end_page()
     writer.close()
     with pymupdf.open(draft) as doc:  # embed only the letters used, not the whole system font
+        if stuck:
+            doc.delete_pages(stuck)
         doc.subset_fonts()
         doc.ez_save(dest)
     return [dest]

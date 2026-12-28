@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import time
+import zipfile
 from datetime import timedelta
 
 import httpx
@@ -624,3 +625,91 @@ def test_text_that_copies_as_rubbish_is_repaired(client, tmp_path):
     before, after = (pymupdf.open(stream=d)[0].get_pixmap(dpi=100) for d in (data, fixed))
     off = sum(abs(a - b) > 90 for a, b in zip(before.samples, after.samples))
     assert off < len(before.samples) * 0.01, "the page looks the same"
+
+
+def test_two_files_of_one_name_both_come_back(client):
+    files = [("محاضرة.pdf", _page(f"file {n}"), "application/pdf") for n in ("one", "two")]
+    tid, _ = run(client, "compress-pdf", files)
+    with zipfile.ZipFile(io.BytesIO(client.get(f"/tasks/{tid}/download").content)) as zf:
+        texts = [pymupdf.open(stream=zf.read(name))[0].get_text().strip() for name in zf.namelist()]
+        assert len(set(zf.namelist())) == 2
+    assert texts == ["file one", "file two"]
+
+
+def _page(text, **where):
+    doc = pymupdf.open()
+    doc.new_page().insert_text((60, 60), text)
+    return doc.tobytes()
+
+
+def test_excel_keeps_phone_and_id_numbers_whole():
+    from app.tools.pdf_extra import _number
+
+    assert [_number(t) for t in ("0551234567", "0012", "4111222233334444555", "3,14", "1_000", "")] == \
+        ["0551234567", "0012", "4111222233334444555", "3,14", "1_000", ""]
+    assert [_number(t) for t in ("12", "١٬٢٥٠", "1,250,000.5", "-37", "0.5", "٣٫٥")] == [12, 1250, 1250000.5, -37, 0.5, 3.5]
+
+
+def test_redaction_says_when_a_page_is_only_a_picture(client):
+    doc = pymupdf.open(stream=_page("name Salem"))
+    page = doc.new_page()
+    page.insert_image(page.rect, stream=pymupdf.open(stream=_page("name Salem"))[0].get_pixmap().tobytes("jpg"))
+    files = [("a.pdf", doc.tobytes(), "application/pdf")]
+    _, state = run(client, "redact-pdf", files, {"words": "Salem"}, expect="failed")
+    assert state["error"] == "picturePages"
+    tid, _ = run(client, "redact-pdf", files, {"words": "Salem", "skipPictures": True})
+    assert "Salem" not in pymupdf.open(stream=client.get(f"/tasks/{tid}/download").content)[0].get_text()
+
+
+@pytest.mark.parametrize("html, words", [
+    ("<table><tr><td>" + "word " * 3000 + "</td></tr></table>", 3000),  # a cell taller than a page
+    ("<p>one</p><p style='font-size:1200px'>A</p><p>two</p>", 3),
+    ("<p>" + "word " * 9000 + "</p>", 9000),
+])
+def test_a_web_page_always_ends_and_keeps_its_words(client, html, words):
+    tid, _ = run(client, "html-to-pdf", [("a.html", html.encode(), "text/html")])
+    doc = pymupdf.open(stream=client.get(f"/tasks/{tid}/download").content)
+    assert words <= sum(len(p.get_text("words")) for p in doc) <= words * 1.4
+
+
+def test_a_line_before_the_pdf_header_is_accepted(client):
+    run(client, "repair-pdf", [("a.pdf", b"\r\n" + _page("hi"), "application/pdf")])
+    task = client.post("/tasks", json={"tool": "repair-pdf"}).json()
+    assert client.post(f"/tasks/{task['id']}/files", files=[("files", ("a.pdf", b"x" * 2000, "application/pdf"))]).status_code == 400
+
+
+def test_a_long_job_is_not_deleted_while_it_works(client):
+    from app import cleanup
+    from app.db import SessionLocal, Task, TaskStatus, utcnow
+
+    with SessionLocal() as db:
+        ids = {}
+        for status, late in ((TaskStatus.processing, 20), (TaskStatus.done, 20), (TaskStatus.processing, 60 * 25)):
+            task = Task(tool="merge-pdf", status=status, expires_at=utcnow() - timedelta(minutes=late))
+            db.add(task)
+            db.commit()
+            ids[status, late] = task.id
+        cleanup.delete_expired()
+        db.expire_all()
+        left = [key for key, id in ids.items() if db.get(Task, id)]
+        assert left == [(TaskStatus.processing, 20)]
+        db.delete(db.get(Task, ids[left[0]]))
+        db.commit()
+
+
+def test_redaction_reaches_what_a_reader_does_not_see(client):
+    """A number set apart by dots, a layer switched off, and the letters written beside the shapes."""
+    doc = pymupdf.open(stream=_page("Salem 055.123.4567 or (055) 123-4567 on 2026-12-28"))
+    doc[0].insert_text((60, 300), "Salem on a hidden layer", oc=doc.add_ocg("notes", on=False))
+    with pikepdf.open(io.BytesIO(doc.tobytes())) as pdf:
+        pdf.pages[0].contents_add(b"/Span <</ActualText (Salem \\(secret\\))>> BDC BT /helv 12 Tf 60 400 Td (kept) Tj ET EMC")
+        data = io.BytesIO()
+        pdf.save(data)
+    tid, _ = run(client, "redact-pdf", [("a.pdf", data.getvalue(), "application/pdf")], {"words": "Salem", "phones": True})
+    out = client.get(f"/tasks/{tid}/download").content
+    with pikepdf.open(io.BytesIO(out)) as pdf:
+        streams = b" ".join(o.read_bytes() for o in pdf.objects if isinstance(o, pikepdf.Stream) and o.get("/Subtype") != "/Image")
+        assert not list(pdf.Root.OCProperties.D.get("/ON", [])), "the hidden layer is hidden again"
+    assert b"Salem" not in streams and b"secret" not in streams
+    left = pymupdf.open(stream=out)[0].get_text()
+    assert "4567" not in left and "2026-12-28" in left

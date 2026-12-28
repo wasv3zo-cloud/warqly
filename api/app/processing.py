@@ -11,6 +11,7 @@ import logging
 import tempfile
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from pathlib import Path
 
 from sqlalchemy import select
@@ -53,10 +54,13 @@ def process_task(task_id: str, options: dict) -> None:
             # Named after its task, for cleanup.py: a file some program still holds must not fail a finished job.
             with tempfile.TemporaryDirectory(prefix=f"warqly-job-{task_id[:8]}-", ignore_cleanup_errors=True) as tmp:
                 workdir = Path(tmp)
-                inputs = []
+                inputs, taken = [], set()
                 for f in task.files:
                     # Keep the user's base name (for output naming) but our own safe extension.
                     safe_stem = Path(f.original_name).stem.replace("/", "_").replace("\\", "_")[:80] or "file"
+                    if safe_stem.lower() in taken:  # the same name from two folders: one result must not replace the other
+                        safe_stem += f" ({f.position + 1})"
+                    taken.add(safe_stem.lower())
                     local = workdir / "in" / f"{f.position}" / f"{safe_stem}{Path(f.storage_key).suffix}"
                     local.parent.mkdir(parents=True)
                     storage.download_to(f.storage_key, local)
@@ -79,6 +83,7 @@ def process_task(task_id: str, options: dict) -> None:
         if _cancelled(db, task_id):
             return
         task.finished_at = utcnow()
+        task.expires_at = task.finished_at + timedelta(minutes=settings.retention_minutes)
         db.commit()
 
 

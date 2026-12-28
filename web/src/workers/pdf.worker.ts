@@ -7,7 +7,7 @@
  * single ZIP so the user always downloads exactly one file.
  */
 import JSZip from "jszip";
-import { countPages, runTool, UserError, type ClientSlug, type InputFile, type OutputFile } from "@/lib/pdf/processors";
+import { countPages, distinct, runTool, UserError, type ClientSlug, type InputFile, type OutputFile } from "@/lib/pdf/processors";
 import type { ToolSlug } from "@/lib/tools";
 
 export type WorkerRequest =
@@ -21,7 +21,8 @@ export type WorkerResponse =
 async function bundle(outputs: OutputFile[], zipName: string): Promise<OutputFile> {
   if (outputs.length === 1) return outputs[0];
   const zip = new JSZip();
-  outputs.forEach((o) => zip.file(o.name, o.bytes));
+  const names = distinct(outputs.map((o) => o.name));
+  outputs.forEach((o, i) => zip.file(names[i], o.bytes));
   return { name: zipName, bytes: await zip.generateAsync({ type: "uint8array" }) };
 }
 

@@ -5,6 +5,7 @@
 "use client";
 
 import type { UiOptions } from "@/components/ToolOptions";
+import { ToolError } from "./client";
 
 /** Renders the first page of a PDF to a small data URL using PDF.js. */
 export async function pdfThumbnail(bytes: ArrayBuffer, width = 160): Promise<string | null> {
@@ -27,11 +28,12 @@ export async function pdfThumbnail(bytes: ArrayBuffer, width = 160): Promise<str
   }
 }
 
-/** Renders every page (up to `max`) to a data URL, for the organizer and the page editors. */
+/** Renders every page (up to `max`) to a data URL, for the organizer and the page editors. Throws the reason it can't. */
 export async function pdfPageImages(bytes: ArrayBuffer, width = 180, max = 300): Promise<{ url: string; ratio: number }[]> {
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes.slice(0)) }).promise;
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes.slice(0)) }).promise
+    .catch((err) => { throw new ToolError(err?.name === "PasswordException" ? "encrypted" : "wrongType"); });
   const out: { url: string; ratio: number }[] = [];
   for (let n = 1; n <= Math.min(doc.numPages, max); n++) {
     const page = await doc.getPage(n);

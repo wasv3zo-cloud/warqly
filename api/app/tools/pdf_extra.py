@@ -1,6 +1,7 @@
 """PDF → JPG, PDF → Excel and Repair PDF: PyMuPDF / pikepdf only, no external program."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Literal
 
@@ -56,13 +57,17 @@ def _cell_text(page: pymupdf.Page, bbox) -> str:
     return " ".join(line.text for line in lines_on(page, clip=pymupdf.Rect(bbox))) if bbox else ""
 
 
+NUMBER = re.compile(r"-?(?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)(?:\.\d+)?")
+
+
 def _number(text: str):
-    """Numbers become real numbers so Excel can sum them; anything else stays text."""
-    plain = text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩٫٬", "0123456789.,")).replace(",", "").strip()
-    try:
-        return float(plain) if "." in plain else int(plain)
-    except ValueError:
+    """Numbers become real numbers so Excel can sum them; anything else stays text. So do phone and ID numbers:
+    Excel would drop their first zero, and show a long one as 9.66E+11."""
+    plain = text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩٫٬", "0123456789.,")).strip()
+    if not NUMBER.fullmatch(plain) or sum(c.isdigit() for c in plain.split(".")[0]) > (15 if "," in plain else 11):
         return text
+    plain = plain.replace(",", "")
+    return float(plain) if "." in plain else int(plain)
 
 
 def _add_row(ws, values: list) -> None:

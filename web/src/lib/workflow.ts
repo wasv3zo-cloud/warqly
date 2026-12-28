@@ -9,6 +9,7 @@ import { defaultOptions, optionsReady, toProcessorOptions, type UiOptions } from
 import { deleteServerTask, runServerTool } from "./api";
 import type { Locale } from "./i18n";
 import { runInWorker, ToolError } from "./pdf/client";
+import { distinct } from "./pdf/processors";
 import { loadList, saveList } from "./store";
 import { getTool, type ToolSlug } from "./tools";
 
@@ -71,10 +72,8 @@ export async function runWorkflow(files: File[], steps: Step[], signal: AbortSig
     return { name: `${stem(f.name)}_workflow${extension(f.name)}`, bytes: new Uint8Array(await f.arrayBuffer()) };
   }
   const zip = new (await import("jszip")).default();
-  current.forEach((f, i) => {
-    const taken = current.findIndex((other) => other.name === f.name) < i;
-    zip.file(taken ? `${stem(f.name)} (${i + 1})${extension(f.name)}` : f.name, f.arrayBuffer());
-  });
+  const names = distinct(current.map((f) => f.name));
+  current.forEach((f, i) => zip.file(names[i], f.arrayBuffer()));
   return { name: "workflow.zip", bytes: await zip.generateAsync({ type: "uint8array" }) };
 }
 

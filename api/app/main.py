@@ -185,7 +185,7 @@ def upload_files(task_id: str, files: list[UploadFile] = File(...), db: Session 
         size = upload.size or 0
         if size > (settings.max_mb or tool.max_mb) * 1024 * 1024:
             raise HTTPException(413, "tooLarge")
-        if ext == ".pdf" and upload.file.read(5) != b"%PDF-":  # cheap content check, not just the name
+        if ext == ".pdf" and b"%PDF-" not in upload.file.read(1024):  # a cheap content check; some programs write a line before it
             raise HTTPException(400, "wrongType")
         upload.file.seek(0)
 

@@ -41,6 +41,7 @@ export interface UiOptions {
   redactEmails: boolean;
   redactPhones: boolean;
   redactIds: boolean;
+  redactSkip: boolean;
 }
 
 export const defaultOptions = (locale: Locale): UiOptions => ({
@@ -74,6 +75,7 @@ export const defaultOptions = (locale: Locale): UiOptions => ({
   redactEmails: false,
   redactPhones: false,
   redactIds: false,
+  redactSkip: false,
 });
 
 export async function toProcessorOptions(slug: ToolSlug, o: UiOptions): Promise<unknown> {
@@ -98,7 +100,7 @@ export async function toProcessorOptions(slug: ToolSlug, o: UiOptions): Promise<
     case "pdf-to-word": return { ocr: o.ocrMode, lang: o.ocrLang };
     case "pdf-to-jpg": return { dpi: o.dpi, format: o.imageFormat };
     case "crop-pdf": return o.crop;
-    case "redact-pdf": return { words: o.redactWords, emails: o.redactEmails, phones: o.redactPhones, ids: o.redactIds };
+    case "redact-pdf": return { words: o.redactWords, emails: o.redactEmails, phones: o.redactPhones, ids: o.redactIds, skipPictures: o.redactSkip };
     default: return {};
   }
 }
@@ -129,6 +131,8 @@ const labels = {
     layoutHelp: { four: "توفّر الورق.", "two-lines": "أوضح خط، وتحت كل شريحة سطور فارغة تكتب فيها بيدك.", "three-lines": "السطور الفارغة بجانب الشرائح، والخط أصغر." },
     order: "تبدأ القراءة", fromRight: "من اليمين", fromLeft: "من اليسار",
     diagonal: "مائل على الصفحة", none: "بلا", small: "صغير", large: "كبير",
+    pictures: "الصفحات المصوّرة", tell: "نبّهني", skip: "تجاهلها",
+    picturesHelp: "لا يستطيع التنقيح قراءة الصور. مرّر الملف على التعرّف الضوئي (OCR) أولًا إن كانت الكلمة قد تظهر فيها.",
     level: "مستوى الضغط", extreme: "أقصى ضغط", recommended: "موصى به", low: "جودة عالية",
     levelHelp: { extreme: "أصغر حجم، وجودة صور أقل.", recommended: "توازن جيد بين الحجم والجودة.", low: "ضغط خفيف وجودة طباعة." },
     compressBy: "طريقة الضغط", byLevel: "حسب المستوى", byTarget: "إلى حجم محدد",
@@ -158,6 +162,8 @@ const labels = {
     layoutHelp: { four: "Saves paper.", "two-lines": "The largest text, with lines for notes under each slide.", "three-lines": "Lines beside the slides; the text is smaller." },
     order: "Reading starts", fromRight: "From the right", fromLeft: "From the left",
     diagonal: "Diagonal across page", none: "None", small: "Small", large: "Large",
+    pictures: "Pages that are pictures", tell: "Tell me", skip: "Skip them",
+    picturesHelp: "Redaction can't read pictures. Run OCR first if the word may stand in one.",
     level: "Compression", extreme: "Extreme", recommended: "Recommended", low: "High quality",
     levelHelp: { extreme: "Smallest file, lower image quality.", recommended: "Good balance of size and quality.", low: "Light compression, print quality." },
     compressBy: "Compress by", byLevel: "Level", byTarget: "Target size",
@@ -389,6 +395,10 @@ export function ToolOptions({ slug, value, onChange, locale, t }: {
               </label>
             ))}
           </fieldset>
+          <Field label={L.pictures} help={L.picturesHelp}>
+            <Segmented value={value.redactSkip ? "skip" : "tell"} onChange={(v) => set("redactSkip", v === "skip")}
+              items={[{ value: "tell", label: L.tell }, { value: "skip", label: L.skip }]} />
+          </Field>
         </div>
       );
     case "compress-pdf":

@@ -89,6 +89,17 @@ export type ToolOptions = {
 
 const baseName = (name: string) => name.replace(/\.[^.]+$/, "");
 
+/** Names for one ZIP or folder: the same name twice would leave only the last file. */
+export function distinct(names: string[]): string[] {
+  const taken = new Set<string>();
+  return names.map((name) => {
+    let free = name;
+    for (let n = 2; taken.has(free.toLowerCase()); n++) free = name.replace(/(\.[^.]+)?$/, ` (${n})$1`);
+    taken.add(free.toLowerCase());
+    return free;
+  });
+}
+
 async function load(file: InputFile): Promise<PDFDocument> {
   try {
     return await PDFDocument.load(file.bytes);
@@ -180,17 +191,24 @@ async function organize([file]: InputFile[], opts: OrganizeOptions): Promise<Out
   return [{ name: `${baseName(file.name)}_organized.pdf`, bytes: await out.save() }];
 }
 
+/** The page as a reader sees it, cropped and turned: its size, and where a point (from its left and top) is in the PDF. */
+function seen(page: PDFPage) {
+  const crop = page.getCropBox(), media = page.getMediaBox(); // what shows is where the two overlap
+  const [X, Y] = [Math.max(crop.x, media.x), Math.max(crop.y, media.y)];
+  const W = Math.min(crop.x + crop.width, media.x + media.width) - X, H = Math.min(crop.y + crop.height, media.y + media.height) - Y;
+  const turn = ((page.getRotation().angle % 360) + 360) % 360;
+  const [width, height] = turn % 180 ? [H, W] : [W, H];
+  const at = (u: number, v: number): [number, number] =>
+    turn === 90 ? [X + v, Y + u] : turn === 180 ? [X + W - u, Y + v] : turn === 270 ? [X + W - v, Y + H - u] : [X + u, Y + H - v];
+  return { width, height, turn, at };
+}
+
 /** Where a box placed in the editor goes on the PDF page. */
 function placeOn(page: PDFPage, s: { x: number; y: number; w: number; h: number }) {
-  const { width: W, height: H } = page.getSize();
-  const r = ((page.getRotation().angle % 360) + 360) % 360;
-  // The editor shows the page as displayed (rotated); map that box back to unrotated PDF space.
-  const [dw, dh] = r % 180 ? [H, W] : [W, H];
-  const toPdf = (u: number, v: number): [number, number] =>
-    r === 90 ? [v, u] : r === 180 ? [W - u, v] : r === 270 ? [W - v, H - u] : [u, H - v];
-  const [x, y] = toPdf(s.x * dw, (s.y + s.h) * dh); // the box's displayed bottom-left corner
+  const { width, height, turn, at } = seen(page);
+  const [x, y] = at(s.x * width, (s.y + s.h) * height); // the box's displayed bottom-left corner
   // Drawn counter-clockwise by the page rotation, so it reads upright once the viewer rotates the page.
-  return { x, y, width: s.w * dw, height: s.h * dh, rotate: degrees(r) };
+  return { x, y, width: s.w * width, height: s.h * height, rotate: degrees(turn) };
 }
 
 async function stamp([file]: InputFile[], opts: StampOptions, suffix: string): Promise<OutputFile[]> {
@@ -207,11 +225,11 @@ async function crop([file]: InputFile[], opts: CropOptions): Promise<OutputFile[
   const doc = await load(file);
   const mm = 72 / 25.4;
   for (const page of doc.getPages()) {
-    const box = page.getCropBox();
-    const w = box.width - (opts.left + opts.right) * mm;
-    const h = box.height - (opts.top + opts.bottom) * mm;
-    if (w < 20 || h < 20) throw new UserError("invalidRanges"); // margins larger than the page
-    page.setCropBox(box.x + opts.left * mm, box.y + opts.bottom * mm, w, h);
+    const { width, height, at } = seen(page);
+    const [u0, v0, u1, v1] = [opts.left * mm, opts.top * mm, width - opts.right * mm, height - opts.bottom * mm];
+    if (u1 - u0 < 20 || v1 - v0 < 20) throw new UserError("invalidRanges"); // margins larger than the page
+    const [[ax, ay], [bx, by]] = [at(u0, v0), at(u1, v1)];
+    page.setCropBox(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay));
   }
   return [{ name: `${baseName(file.name)}_cropped.pdf`, bytes: await doc.save() }];
 }
@@ -332,16 +350,17 @@ async function pageNumbers([file]: InputFile[], opts: NumbersOptions): Promise<O
     const scale = signs ? (size * 1.4) / digits![0].height : 0;
     const step = (sign: (typeof signs extends (infer S)[] | undefined ? S : never)) => (sign ? (sign.width - pad) * scale : size * 0.3);
     const textWidth = signs ? signs.reduce((sum, sign) => sum + step(sign), 0) : font.widthOfTextAtSize(label, size);
-    const { width } = page.getSize();
+    const { width, height, turn, at: point } = seen(page);
     const margin = 28;
+    const put = (left: number, up: number) => { const [px, py] = point(left, height - up); return { x: px, y: py, rotate: degrees(turn) }; };
     const x =
       opts.position === "bottom-left" ? margin
       : opts.position === "bottom-right" ? width - margin - textWidth
       : (width - textWidth) / 2;
-    if (!signs) return page.drawText(label, { x, y: margin, size, font, color: rgb(0.2, 0.2, 0.2) });
+    if (!signs) return page.drawText(label, { ...put(x, margin), size, font, color: rgb(0.2, 0.2, 0.2) });
     let at = x;
     for (const sign of signs) {
-      if (sign) page.drawImage(sign, { x: at - (pad / 2) * scale, y: margin - size * 0.35, width: sign.width * scale, height: sign.height * scale });
+      if (sign) page.drawImage(sign, { ...put(at - (pad / 2) * scale, margin - size * 0.35), width: sign.width * scale, height: sign.height * scale });
       at += step(sign);
     }
   });
@@ -354,16 +373,15 @@ async function watermark([file]: InputFile[], opts: WatermarkOptions): Promise<O
   const image = await doc.embedPng(opts.png);
 
   for (const page of doc.getPages()) {
-    const { width, height } = page.getSize();
+    const { width, height, turn, at } = seen(page);
     // Scale the stamp to ~70% of the page width, keeping its aspect ratio.
     const w = width * 0.7;
     const h = (image.height / image.width) * w;
-    const angle = opts.diagonal ? Math.atan2(height, width) : 0;
+    const angle = (opts.diagonal ? Math.atan2(height, width) : 0) + (turn * Math.PI) / 180;
 
     // pdf-lib rotates around the image's bottom-left corner, so offset the
     // origin to keep the rotated stamp centered on the page.
-    const cx = width / 2;
-    const cy = height / 2;
+    const [cx, cy] = at(width / 2, height / 2);
     const x = cx - (w / 2) * Math.cos(angle) + (h / 2) * Math.sin(angle);
     const y = cy - (w / 2) * Math.sin(angle) - (h / 2) * Math.cos(angle);
 

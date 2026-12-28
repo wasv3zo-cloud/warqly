@@ -9,13 +9,17 @@ interface Page { index: number; rotate: number; url: string }
 
 export function PageOrganizer({ bytes, onChange, t }: { bytes: ArrayBuffer; onChange: (o: OrganizeOptions) => void; t: Dict }) {
   const [pages, setPages] = useState<Page[] | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
 
   useEffect(() => {
-    pdfPageImages(bytes, 150).then((imgs) => setPages(imgs.map((img, index) => ({ index, rotate: 0, url: img.url }))));
+    // Every page, however many: one that isn't listed here would be missing from the result.
+    pdfPageImages(bytes, 150, Infinity).then((imgs) => setPages(imgs.map((img, index) => ({ index, rotate: 0, url: img.url }))),
+      (err) => setFailed(err.code));
   }, [bytes]);
   useEffect(() => { if (pages) onChange({ pages: pages.map(({ index, rotate }) => ({ index, rotate })) }); }, [pages, onChange]);
 
+  if (failed) return <p role="alert" className="sheet p-6 text-danger">{failed === "encrypted" ? t.encrypted : t.wrongType}</p>;
   if (!pages) return <p className="text-muted">{t.processing}</p>;
   const update = (fn: (p: Page[]) => Page[]) => setPages((p) => fn(p!));
   const btn = "grid h-7 w-7 place-items-center rounded hover:bg-paper";

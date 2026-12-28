@@ -35,6 +35,7 @@ export function PageStamper({ bytes, mode, locale, onChange, t }: {
 }) {
   const L = text[locale];
   const [pages, setPages] = useState<{ url: string; ratio: number }[] | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const [current, setCurrent] = useState(0);
   const [items, setItems] = useState<Placed[]>([]);
   const [panel, setPanel] = useState<"draw" | "type" | "text" | null>(mode === "sign" ? "draw" : mode === "edit" ? "text" : null);
@@ -43,7 +44,7 @@ export function PageStamper({ bytes, mode, locale, onChange, t }: {
   const boxRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { pdfPageImages(bytes, 900).then(setPages); }, [bytes]);
+  useEffect(() => { pdfPageImages(bytes, 900).then(setPages, (err) => setFailed(err.code)); }, [bytes]);
   useEffect(() => {
     onChange(mode === "form"
       ? { fields: items.map(({ page, x, y, w, h, field }) => ({ page, x, y, w, h, kind: field!.kind, name: field!.name,
@@ -102,6 +103,7 @@ export function PageStamper({ bytes, mode, locale, onChange, t }: {
     window.addEventListener("pointerup", onUp);
   };
 
+  if (failed) return <p role="alert" className="sheet p-6 text-danger">{failed === "encrypted" ? t.encrypted : t.wrongType}</p>;
   if (!pages) return <p className="text-muted">{t.processing}</p>;
   const tab = (id: typeof panel, label: string) => (
     <button onClick={() => setPanel(id)} className={`rounded-[6px] px-3 py-1.5 text-sm ${panel === id ? "bg-sheet font-semibold text-accent shadow-sheet" : "text-muted hover:text-ink"}`}>{label}</button>
