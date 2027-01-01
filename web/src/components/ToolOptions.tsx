@@ -41,6 +41,7 @@ export interface UiOptions {
   redactEmails: boolean;
   redactPhones: boolean;
   redactIds: boolean;
+  redactIbans: boolean;
   redactSkip: boolean;
 }
 
@@ -75,6 +76,7 @@ export const defaultOptions = (locale: Locale): UiOptions => ({
   redactEmails: false,
   redactPhones: false,
   redactIds: false,
+  redactIbans: false,
   redactSkip: false,
 });
 
@@ -100,7 +102,7 @@ export async function toProcessorOptions(slug: ToolSlug, o: UiOptions): Promise<
     case "pdf-to-word": return { ocr: o.ocrMode, lang: o.ocrLang };
     case "pdf-to-jpg": return { dpi: o.dpi, format: o.imageFormat };
     case "crop-pdf": return o.crop;
-    case "redact-pdf": return { words: o.redactWords, emails: o.redactEmails, phones: o.redactPhones, ids: o.redactIds, skipPictures: o.redactSkip };
+    case "redact-pdf": return { words: o.redactWords, emails: o.redactEmails, phones: o.redactPhones, ids: o.redactIds, ibans: o.redactIbans, skipPictures: o.redactSkip };
     default: return {};
   }
 }
@@ -110,7 +112,7 @@ export function optionsReady(slug: ToolSlug, o: UiOptions): boolean {
   if (slug === "split-pdf" && o.splitMode === "ranges") return o.ranges.trim() !== "";
   if (slug === "remove-pages" || slug === "extract-pages") return o.pages.trim() !== "";
   if (slug === "watermark") return o.wmText.trim() !== "";
-  if (slug === "redact-pdf") return o.redactWords.trim() !== "" || o.redactEmails || o.redactPhones || o.redactIds;
+  if (slug === "redact-pdf") return o.redactWords.trim() !== "" || o.redactEmails || o.redactPhones || o.redactIds || o.redactIbans;
   if (slug === "compress-pdf" && o.compressMode === "target") return Number.isFinite(o.targetMb) && o.targetMb > 0;
   if (slug === "protect-pdf") return o.password.length >= 4 && o.password === o.confirm;
   return true;
@@ -148,7 +150,7 @@ const labels = {
     extractHelp: "أرقام الصفحات المراد نسخها، مثال: 1, 3-5",
     cropHelp: "بالمليمتر، وتُطبَّق على كل الصفحات.", top: "أعلى", bottom: "أسفل",
     words: "كلمات أو عبارات", wordsHelp: "واحدة في كل سطر أو بينها فواصل.", alsoFind: "واحذف أيضاً كل:",
-    emails: "عناوين البريد الإلكتروني", phones: "أرقام الجوال والهاتف", ids: "أرقام الهوية والإقامة",
+    emails: "عناوين البريد الإلكتروني", phones: "أرقام الجوال والهاتف", ids: "أرقام الهوية والإقامة", ibans: "أرقام الآيبان السعودية",
   },
   en: {
     mode: "Split mode", byRange: "By ranges", each: "Every page", ranges: "Ranges",
@@ -179,7 +181,7 @@ const labels = {
     extractHelp: "Pages to copy, e.g. 1, 3-5",
     cropHelp: "In millimetres, applied to every page.", top: "Top", bottom: "Bottom",
     words: "Words or phrases", wordsHelp: "One per line or separated by commas.", alsoFind: "Also remove every:",
-    emails: "Email address", phones: "Phone number", ids: "National ID / iqama number",
+    emails: "Email address", phones: "Phone number", ids: "National ID / iqama number", ibans: "Saudi IBAN",
   },
 };
 
@@ -388,10 +390,10 @@ export function ToolOptions({ slug, value, onChange, locale, t }: {
           </Field>
           <fieldset className="space-y-2 text-sm">
             <legend className="mb-1 font-semibold text-ink-soft">{L.alsoFind}</legend>
-            {(["redactEmails", "redactPhones", "redactIds"] as const).map((k, i) => (
+            {(["redactEmails", "redactPhones", "redactIds", "redactIbans"] as const).map((k, i) => (
               <label key={k} className="flex items-center gap-2">
                 <input type="checkbox" checked={value[k]} onChange={(e) => set(k, e.target.checked)} className="accent-[#0F6B55]" />
-                {[L.emails, L.phones, L.ids][i]}
+                {[L.emails, L.phones, L.ids, L.ibans][i]}
               </label>
             ))}
           </fieldset>

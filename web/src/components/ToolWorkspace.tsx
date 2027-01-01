@@ -11,7 +11,7 @@ import { runServerTool, type Progress } from "@/lib/api";
 import { isDesktop } from "@/lib/runtime";
 import { countPagesInWorker, runInWorker, ToolError } from "@/lib/pdf/client";
 import { formReady, type CreateFormOptions, type FormOptions } from "@/lib/pdf/processors";
-import { drawFieldTexts, formatSize, pdfThumbnail, takeGiven, takeHandoff } from "@/lib/pdf/browser";
+import { drawFieldTexts, formatSize, pdfCautions, pdfThumbnail, takeGiven, takeHandoff } from "@/lib/pdf/browser";
 import { extensionsOf, getTool, type Tool } from "@/lib/tools";
 import { CleanCompare, enginePicture, HandoutSheet } from "./EnginePreview";
 import { FileName } from "./FileName";
@@ -30,6 +30,7 @@ interface Item {
   bytes: ArrayBuffer;
   pages: number | null;
   thumb: string | null;
+  cautions?: ("limited" | "signed")[];
 }
 
 type Stage =
@@ -54,6 +55,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
   const inputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const text = tool.text[locale];
+  const changes = tool.category !== "convert" && !["compare-pdf", "unlock-pdf"].includes(tool.slug); // gives back a changed copy of the PDF
 
   const runNow = useRef(false); // the sentence on the home page already said everything
   const [shown, setShown] = useState<string | null>(null); // the photo in the large before-and-after picture
@@ -92,11 +94,12 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
       if (isPdf(item.file)) {
         countPagesInWorker(item.bytes).then((pages) => update({ pages }));
         pdfThumbnail(item.bytes).then((thumb) => update({ thumb }));
+        if (changes) pdfCautions(item.bytes).then((cautions) => update({ cautions }));
       } else if (isImage(item.file)) {
         update({ thumb: URL.createObjectURL(item.file) });
       } // Office documents keep the tool icon as their thumbnail.
     }
-  }, [acceptsFile, t.unreadable, t.wrongType, tool.multiple]);
+  }, [acceptsFile, changes, t.unreadable, t.wrongType, tool.multiple]);
 
   // Pick up a result handed over from the previous tool.
   useEffect(() => {
@@ -132,6 +135,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
 
   const run = async () => {
     setStage({ kind: "processing" });
+    const { signal } = (abortRef.current = new AbortController());
     let step: string | undefined; // the workflow step being run, named in progress and errors
     try {
       let opts = editor ? editorOpts : await toProcessorOptions(tool.slug, options);
@@ -142,22 +146,20 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
       const inputSize = items.reduce((sum, it) => sum + it.file.size, 0);
       let output: Result;
       if (tool.slug === "workflow") {
-        abortRef.current = new AbortController();
-        output = { inputSize, ...(await runWorkflow(items.map((it) => it.file), steps, abortRef.current.signal, (i) => {
+        output = { inputSize, ...(await runWorkflow(items.map((it) => it.file), steps, signal, (i) => {
           step = i < 0 ? undefined : `${i + 1}/${steps.length} — ${getTool(steps[i].slug)!.text[locale].name}`;
           setStage({ kind: "processing", step });
         })) };
       } else if (tool.runsOn === "server") {
-        abortRef.current = new AbortController();
-        output = await runServerTool(tool.slug, items.map((it) => it.file), opts, abortRef.current.signal,
+        output = await runServerTool(tool.slug, items.map((it) => it.file), opts, signal,
           (progress) => setStage({ kind: "processing", progress }));
       } else {
         const inputs = items.map((it) => ({ name: it.file.name, type: it.file.type, bytes: it.bytes }));
-        output = { ...(await runInWorker(tool.slug, inputs, opts, `${tool.slug}.zip`)), inputSize };
+        output = { ...(await runInWorker(tool.slug, inputs, opts, `${tool.slug}.zip`, signal)), inputSize };
       }
       setStage({ kind: "done", output });
     } catch (err) {
-      if (abortRef.current?.signal.aborted) return setStage({ kind: "edit" });
+      if (signal.aborted) return setStage({ kind: "edit" });
       setStage({ kind: "error", code: err instanceof ToolError ? err.code : "unknown", step });
     }
   };
@@ -342,6 +344,9 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
             </div>
           </>
         )}
+        {(["limited", "signed"] as const).filter((c) => items.some((it) => it.cautions?.includes(c))).map((c) => (
+          <p key={c} data-caution={c} className="mt-5 rounded-[6px] bg-marker-wash px-3 py-2 text-sm leading-relaxed">{t[c]}</p>
+        ))}
         {!enough && <p className="mt-5 text-sm text-ink-soft">{t.needMore}</p>}
         {stage.kind === "error" && (
           <p role="alert" className="mt-5 border-s-[3px] border-danger bg-danger/5 px-3 py-2 text-sm text-danger">{stage.step && <bdi className="block font-semibold">{stage.step}</bdi>}{errorMessage(stage.code)}
@@ -350,7 +355,7 @@ export function ToolWorkspace({ tool, locale, t }: { tool: Tool; locale: Locale;
         <button data-run disabled={!ready} onClick={run} className="btn-primary mt-6 w-full py-3.5 text-lg">
           {busy ? stage.step ?? progressLabel(stage.progress) : text.action}
         </button>
-        {busy && tool.runsOn === "server" && (
+        {busy && (
           <>
             <div className="mt-3 h-1 overflow-hidden rounded bg-rule" aria-hidden>
               {uploadPercent !== null

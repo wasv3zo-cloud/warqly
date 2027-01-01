@@ -28,24 +28,51 @@ export async function pdfThumbnail(bytes: ArrayBuffer, width = 160): Promise<str
   }
 }
 
-/** Renders every page (up to `max`) to a data URL, for the organizer and the page editors. Throws the reason it can't. */
-export async function pdfPageImages(bytes: ArrayBuffer, width = 180, max = 300): Promise<{ url: string; ratio: number }[]> {
+/** What changing this PDF would undo: its owner's limits on copying or printing, and a digital signature. */
+export async function pdfCautions(bytes: ArrayBuffer): Promise<("limited" | "signed")[]> {
+  try {
+    const pdfjs = await import("pdfjs-dist");
+    pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes.slice(0)) }).promise;
+    const limited = (await doc.getPermissions()) !== null;
+    const fields = Object.values((await doc.getFieldObjects()) ?? {}).flat() as { type?: string; value?: unknown }[];
+    await doc.destroy();
+    return [...(limited ? ["limited" as const] : []), ...(fields.some((f) => f.type === "signature") ? ["signed" as const] : [])];
+  } catch {
+    return []; // locked or damaged: the tool itself says so
+  }
+}
+
+export interface PageImage { url: string; ratio: number }
+
+/** Opens a PDF to draw its pages one by one. Throws the reason it can't. */
+export async function openPages(bytes: ArrayBuffer) {
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
   const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes.slice(0)) }).promise
     .catch((err) => { throw new ToolError(err?.name === "PasswordException" ? "encrypted" : "wrongType"); });
-  const out: { url: string; ratio: number }[] = [];
-  for (let n = 1; n <= Math.min(doc.numPages, max); n++) {
-    const page = await doc.getPage(n);
-    const base = page.getViewport({ scale: 1 });
-    const viewport = page.getViewport({ scale: width / base.width });
-    const canvas = document.createElement("canvas");
-    canvas.width = viewport.width;
-    canvas.height = viewport.height;
-    await page.render({ canvasContext: canvas.getContext("2d")!, viewport }).promise;
-    out.push({ url: canvas.toDataURL("image/jpeg", 0.75), ratio: base.height / base.width });
-  }
-  await doc.destroy();
+  return {
+    count: doc.numPages,
+    async draw(index: number, width: number): Promise<PageImage> {
+      const page = await doc.getPage(index + 1);
+      const base = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({ scale: width / base.width });
+      const canvas = document.createElement("canvas");
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      await page.render({ canvasContext: canvas.getContext("2d")!, viewport }).promise;
+      return { url: canvas.toDataURL("image/jpeg", 0.75), ratio: base.height / base.width };
+    },
+    close: () => doc.destroy(),
+  };
+}
+
+/** Every page as a small picture, for the organizer. */
+export async function pdfPageImages(bytes: ArrayBuffer, width: number): Promise<PageImage[]> {
+  const pdf = await openPages(bytes);
+  const out: PageImage[] = [];
+  for (let n = 0; n < pdf.count; n++) out.push(await pdf.draw(n, width));
+  await pdf.close();
   return out;
 }
 

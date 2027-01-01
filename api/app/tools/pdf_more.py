@@ -21,12 +21,15 @@ from .pdf_extra import _open
 
 # ------------------------------------------------------------------ Redact --
 
-PATTERNS = {
-    "emails": r"[\w.+-]+@[\w-]+\.[\w.-]+",
-    # 9 to 15 digits, however they are set apart: "(055) 123-4567", "055.123.4567". A date has eight.
+PATTERNS = {  # searched in folded text: small letters, Latin digits
+    "emails": r"""[^\s@<>()\[\],;:،؛"«»]+@[\w-]+\.[\w.-]+""",
+    # 9 digits or more, however they are set apart: "(055) 123-4567", "055.123.4567". A date has eight.
+    # The whole run goes, even one too long for a phone: a part left of a card number is worse than all of it gone.
     # In an Arabic line the + may be read after the number.
-    "phones": r"(?<!\d)[+(]{0,2}\d(?:[ \t().\-\u2010-\u2015/]{0,3}\d){8,14}(?!\d)\+?",
-    "ids": r"(?<!\d)[12](?:[ .\-]?\d){9}(?!\d)",  # Saudi national ID / iqama: 10 digits starting 1 or 2
+    "phones": r"(?<!\d)[+(]{0,2}\d(?:[ \t().\-\u2010-\u2015/]{0,3}\d){8,}\+?",
+    # Saudi national ID / iqama: 10 digits starting 1 or 2. Written in groups, it takes the whole run it stands in.
+    "ids": r"(?<!\d)[12]\d{9}(?!\d)|(?<!\d)(?:\d[ .\-]?)*(?<!\d)(?!\d{10})[12](?:[ .\-]?\d){9}(?!\d)(?:[ .\-]?\d)*",
+    "ibans": r"(?<![a-z\d])sa(?:[\s\-]{0,3}\d){22}(?!\d)",  # Saudi: SA and 22 digits
 }
 
 
@@ -37,6 +40,7 @@ class RedactOptions(BaseModel):
     emails: bool = False
     phones: bool = False
     ids: bool = False
+    ibans: bool = False
     skip_pictures: bool = Field(False, alias="skipPictures")  # pages that are only a picture: nothing on them can be found
 
 
@@ -137,7 +141,7 @@ def _redact_unseen(doc: pymupdf.Document, patterns: list[re.Pattern]) -> None:
 def redact(inputs: list[Path], workdir: Path, opts: RedactOptions) -> list[Path]:
     src = inputs[0]
     phrases = [p.strip() for p in re.split(r"[\n,،]", opts.words) if p.strip()]
-    if not phrases and not (opts.emails or opts.phones or opts.ids):
+    if not phrases and not any(getattr(opts, k) for k in PATTERNS):
         raise ToolUserError("invalidRanges")
     patterns = [re.compile(r"\s+".join(map(re.escape, _fold(p).split()))) for p in phrases]
     patterns += [re.compile(PATTERNS[k]) for k in PATTERNS if getattr(opts, k)]

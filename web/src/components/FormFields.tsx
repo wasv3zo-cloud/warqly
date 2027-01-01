@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { PDFCheckBox, PDFDocument, PDFDropdown, PDFRadioGroup, PDFTextField } from "pdf-lib";
 import type { Dict } from "@/lib/i18n";
+import { ToolError, withoutLimits } from "@/lib/pdf/client";
 import type { FormOptions } from "@/lib/pdf/processors";
 
 type Field =
@@ -12,9 +13,14 @@ type Field =
 
 export function FormFields({ bytes, onChange, t }: { bytes: ArrayBuffer; onChange: (o: FormOptions) => void; t: Dict }) {
   const [fields, setFields] = useState<Field[] | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
 
   useEffect(() => {
-    PDFDocument.load(bytes.slice(0)).then((doc) => {
+    const stop = new AbortController();
+    PDFDocument.load(bytes.slice(0)).catch(async (err) => {
+      if (!String(err).toLowerCase().includes("encrypt")) throw new ToolError("wrongType");
+      return PDFDocument.load((await withoutLimits({ name: "a.pdf", type: "application/pdf", bytes }, stop.signal)).bytes);
+    }).then((doc) => {
       const list: Field[] = [];
       for (const f of doc.getForm().getFields()) {
         const name = f.getName();
@@ -23,11 +29,13 @@ export function FormFields({ bytes, onChange, t }: { bytes: ArrayBuffer; onChang
         else if (f instanceof PDFDropdown) list.push({ name, kind: "choice", value: f.getSelected()[0] ?? "", options: f.getOptions() });
         else if (f instanceof PDFRadioGroup) list.push({ name, kind: "choice", value: f.getSelected() ?? "", options: f.getOptions() });
       }
-      setFields(list);
-    }).catch(() => setFields([]));
+      if (!stop.signal.aborted) setFields(list);
+    }).catch((err) => { if (!stop.signal.aborted) setFailed(err.code ?? "wrongType"); });
+    return () => stop.abort();
   }, [bytes]);
   useEffect(() => { if (fields) onChange({ values: Object.fromEntries(fields.map((f) => [f.name, f.value])) }); }, [fields, onChange]);
 
+  if (failed) return <p role="alert" className="sheet p-6 text-danger">{failed === "encrypted" ? t.encrypted : failed === "serverDown" ? t.serverDown : t.wrongType}</p>;
   if (!fields) return <p className="text-muted">{t.processing}</p>;
   if (fields.length === 0) return <p className="sheet p-6 text-ink-soft">{t.noFields}</p>;
 

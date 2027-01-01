@@ -16,6 +16,16 @@ interface DesktopBridge {
   /** The small lists of `store.ts`, as JSON text. */
   load?: (name: string) => Promise<string>;
   save?: (name: string, json: string) => Promise<void>;
+  /** Each of these uses the internet only when called, which is only when the user presses a button. */
+  update?: {
+    /** null = this is the latest version. */
+    check: () => Promise<{ version: string; size: number; notes: string[] } | null>;
+    download: (onPercent: (percent: number) => void) => Promise<void>;
+    cancel: () => void;
+    /** Closes the app, installs what was downloaded and opens the new version. */
+    install: () => void;
+    openPage: () => void;
+  };
   takeFiles?: () => Promise<{ name: string; bytes: Uint8Array }[]>;
   /**
    * Saves a result (beside `source`, never over another file, or where the user says) and opens or shows it.

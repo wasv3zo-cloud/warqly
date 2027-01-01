@@ -7,7 +7,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import type { Dict, Locale } from "@/lib/i18n";
-import { imageToPng, pdfPageImages, textToPng } from "@/lib/pdf/browser";
+import { imageToPng, openPages, type PageImage, textToPng } from "@/lib/pdf/browser";
 import type { CreateFormOptions, NewField, StampOptions } from "@/lib/pdf/processors";
 
 type Field = Pick<NewField, "kind" | "name"> & { options: string }; // the choices as typed, one between commas
@@ -34,7 +34,8 @@ export function PageStamper({ bytes, mode, locale, onChange, t }: {
   bytes: ArrayBuffer; mode: "sign" | "edit" | "form"; locale: Locale; onChange: (o: StampOptions | CreateFormOptions) => void; t: Dict;
 }) {
   const L = text[locale];
-  const [pages, setPages] = useState<{ url: string; ratio: number }[] | null>(null);
+  const [pdf, setPdf] = useState<Awaited<ReturnType<typeof openPages>> | null>(null);
+  const [shown, setShown] = useState<PageImage & { page: number } | null>(null); // only the page on screen is drawn: a long file has no limit
   const [failed, setFailed] = useState<string | null>(null);
   const [current, setCurrent] = useState(0);
   const [items, setItems] = useState<Placed[]>([]);
@@ -44,7 +45,20 @@ export function PageStamper({ bytes, mode, locale, onChange, t }: {
   const boxRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { pdfPageImages(bytes, 900).then(setPages, (err) => setFailed(err.code)); }, [bytes]);
+  useEffect(() => {
+    let gone = false, close = () => {};
+    openPages(bytes).then((opened) => {
+      if (gone) return void opened.close();
+      close = () => void opened.close();
+      setPdf(opened);
+    }, (err) => { if (!gone) setFailed(err.code); });
+    return () => { gone = true; close(); };
+  }, [bytes]);
+  useEffect(() => {
+    let gone = false;
+    pdf?.draw(current, 900).then((image) => { if (!gone) setShown({ ...image, page: current }); }, () => { if (!gone) setFailed("wrongType"); });
+    return () => { gone = true; };
+  }, [pdf, current]);
   useEffect(() => {
     onChange(mode === "form"
       ? { fields: items.map(({ page, x, y, w, h, field }) => ({ page, x, y, w, h, kind: field!.kind, name: field!.name,
@@ -53,7 +67,7 @@ export function PageStamper({ bytes, mode, locale, onChange, t }: {
   }, [items, mode, onChange]);
 
   const addField = (kind: Field["kind"]) => {
-    const pageRatio = pages![current].ratio;
+    const pageRatio = shown!.ratio;
     const w = kind === "check" ? 0.03 : 0.35;
     const h = kind === "check" ? w / pageRatio : 0.03;
     const y = 0.08 + (items.filter((i) => i.page === current).length % 18) * 0.05; // a new field never hides the last one
@@ -64,7 +78,7 @@ export function PageStamper({ bytes, mode, locale, onChange, t }: {
     setItems((l) => l.map((it) => (it.id === id ? { ...it, field: { ...it.field!, ...patch } } : it)));
 
   const place = (png: ArrayBuffer, ratio: number) => {
-    const pageRatio = pages![current].ratio;
+    const pageRatio = shown!.ratio;
     const w = 0.3;
     const h = Math.min(0.9, (w * ratio) / pageRatio);
     const url = URL.createObjectURL(new Blob([png], { type: "image/png" }));
@@ -104,7 +118,7 @@ export function PageStamper({ bytes, mode, locale, onChange, t }: {
   };
 
   if (failed) return <p role="alert" className="sheet p-6 text-danger">{failed === "encrypted" ? t.encrypted : t.wrongType}</p>;
-  if (!pages) return <p className="text-muted">{t.processing}</p>;
+  if (!pdf || !shown) return <p className="text-muted">{t.processing}</p>;
   const tab = (id: typeof panel, label: string) => (
     <button onClick={() => setPanel(id)} className={`rounded-[6px] px-3 py-1.5 text-sm ${panel === id ? "bg-sheet font-semibold text-accent shadow-sheet" : "text-muted hover:text-ink"}`}>{label}</button>
   );
@@ -146,10 +160,10 @@ export function PageStamper({ bytes, mode, locale, onChange, t }: {
 
       <p className="mb-2 text-xs text-muted">{mode === "form" ? L.fieldHint : L.hint}</p>
       <div ref={boxRef} className="sheet relative mx-auto w-full max-w-[640px] touch-none select-none overflow-hidden"
-        style={{ aspectRatio: `1 / ${pages[current].ratio}` }}>
+        style={{ aspectRatio: `1 / ${shown.ratio}` }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={pages[current].url} alt="" draggable={false} className="absolute inset-0 h-full w-full" />
-        {items.filter((it) => it.page === current).map((it) => (
+        <img src={shown.url} alt="" draggable={false} className="absolute inset-0 h-full w-full" />
+        {items.filter((it) => it.page === current && shown.page === current).map((it) => (
           <div key={it.id} onPointerDown={(e) => drag(e, it.id, "move")}
             className="group absolute cursor-move outline-dashed outline-1 outline-accent/60 hover:outline-accent"
             style={{ left: `${it.x * 100}%`, top: `${it.y * 100}%`, width: `${it.w * 100}%`, height: `${it.h * 100}%` }}>
@@ -167,11 +181,11 @@ export function PageStamper({ bytes, mode, locale, onChange, t }: {
           </div>
         ))}
       </div>
-      {pages.length > 1 && (
+      {pdf.count > 1 && (
         <div className="mt-3 flex items-center justify-center gap-3 text-sm">
           <button className="btn-quiet px-3 py-1.5" disabled={current === 0} onClick={() => setCurrent((c) => c - 1)}>‹</button>
-          <span dir="ltr">{L.page} {current + 1} / {pages.length}</span>
-          <button className="btn-quiet px-3 py-1.5" disabled={current === pages.length - 1} onClick={() => setCurrent((c) => c + 1)}>›</button>
+          <span dir="ltr">{L.page} {current + 1} / {pdf.count}</span>
+          <button className="btn-quiet px-3 py-1.5" disabled={current === pdf.count - 1} onClick={() => setCurrent((c) => c + 1)}>›</button>
         </div>
       )}
       {mode === "form" && items.length > 0 && (

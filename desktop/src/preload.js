@@ -17,6 +17,17 @@ contextBridge.exposeInMainWorld("warqly", {
     if (files.length) given = files[0].path;
     return files.map(({ name, bytes }) => ({ name, bytes }));
   },
+  update: {
+    check: () => ipcRenderer.invoke("warqly:update-check"),
+    download: async (onPercent) => {
+      const tell = (_e, percent) => onPercent(percent);
+      ipcRenderer.on("warqly:update-percent", tell);
+      try { await ipcRenderer.invoke("warqly:update-download"); } finally { ipcRenderer.off("warqly:update-percent", tell); }
+    },
+    cancel: () => ipcRenderer.send("warqly:update-cancel"),
+    install: () => ipcRenderer.send("warqly:update-install"),
+    openPage: () => ipcRenderer.send("warqly:update-page"),
+  },
   // The folder comes from a file the user picked, never from the page itself.
   result: (action, source, name, bytes) =>
     ipcRenderer.invoke("warqly:result", action, webUtils.getPathForFile(source) || given, name, bytes),

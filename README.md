@@ -1,14 +1,14 @@
 <p align="center"><img src="docs/banner.png" alt="ورقلي: أدوات PDF عربية أولًا، على جهازك. 31 أداة، دون إنترنت، دون حساب" width="100%"></p>
 
 <p align="center">
-  <a href="../../releases/latest/download/Warqly-Setup-1.9.0.exe"><img src="docs/download.png" alt="تنزيل ورقلي لويندوز" width="340"></a>
+  <a href="../../releases/latest/download/Warqly-Setup-1.9.1.exe"><img src="docs/download.png" alt="تنزيل ورقلي لويندوز" width="340"></a>
 </p>
 
-<p align="center" dir="rtl">الإصدار 1.9.0 · 201 ميجابايت · <a href="../../releases">كل الإصدارات</a></p>
+<p align="center" dir="rtl">الإصدار 1.9.1 · 201 ميجابايت · <a href="../../releases">كل الإصدارات</a></p>
 
 <p align="center">
   <img alt="Windows 10 / 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0F6B55?style=flat-square">
-  <img alt="الإصدار 1.9.0" src="https://img.shields.io/badge/version-1.9.0-0F6B55?style=flat-square">
+  <img alt="الإصدار 1.9.1" src="https://img.shields.io/badge/version-1.9.1-0F6B55?style=flat-square">
   <img alt="يعمل دون إنترنت" src="https://img.shields.io/badge/offline-100%25-F2C14E?style=flat-square">
   <a href="LICENSE"><img alt="الترخيص AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-5B6B65?style=flat-square"></a>
 </p>
@@ -65,11 +65,11 @@
 
 <img src="docs/privacy.png" alt="ملفاتك لا تغادر جهازك: دون إنترنت، ودون حساب" width="100%">
 
-تُعالَج الملفات على جهازك، ولا يتصل التطبيق بالإنترنت. تُحذف النسخ المؤقتة عند إغلاق التطبيق، أو بعد 15 دقيقة من انتهاء العمل إن بقي مفتوحًا.
+تُعالَج الملفات على جهازك، ولا يتصل التطبيق بالإنترنت من نفسه. الاتصال الوحيد حين تضغط «ابحث عن تحديث»: يسأل موقع GitHub عن آخر إصدار وينزّله إن طلبت، ولا يُرسل شيئًا من ملفاتك. تُحذف النسخ المؤقتة عند إغلاق التطبيق، أو بعد 15 دقيقة من انتهاء العمل إن بقي مفتوحًا.
 
 <h2 id="install">التثبيت</h2>
 
-1. **نزّل** [المثبّت](../../releases/latest/download/Warqly-Setup-1.9.0.exe) وشغّله. لا يحتاج صلاحيات المسؤول.
+1. **نزّل** [المثبّت](../../releases/latest/download/Warqly-Setup-1.9.1.exe) وشغّله. لا يحتاج صلاحيات المسؤول.
 2. **إن ظهر تحذير من ويندوز** فاختر «مزيد من المعلومات» ثم «تشغيل على أي حال». يظهر التحذير لأن المثبّت غير موقّع رقميًا بعد.
 3. **اضغط بالزر الأيمن** على أي ملف PDF، واختر «ورقلي».
 
@@ -90,7 +90,7 @@
 
 <details>
 <summary><b>لدي إصدار سابق، هل أحذفه أولًا؟</b></summary>
-<p>لا حاجة. يحذفه المثبّت الجديد ويُبقي إعداداتك.</p>
+<p>لا حاجة. يحذفه المثبّت الجديد ويُبقي إعداداتك. ومن الإصدار 1.9.1 يمكنك التحديث من داخل التطبيق بزر «ابحث عن تحديث».</p>
 </details>
 
 <details>
@@ -107,8 +107,8 @@
 
 <h2 id="english">English</h2>
 
-**Warqly** is an offline PDF toolkit for Windows 10 and 11, built Arabic-first, with an English interface too. It has 31 tools: merge, split, compress, sign, redact, OCR, and conversion to and from Word, Excel and PowerPoint. PDF to Word keeps Arabic word order, diacritics, tables and colours. Slide handouts read right to left, and photos of paper are cleaned into one PDF. Right-click a file to open the tools that fit it; the result is saved next to the original. Files never leave your computer, and there is no account.
+**Warqly** is an offline PDF toolkit for Windows 10 and 11, built Arabic-first, with an English interface too. It has 31 tools: merge, split, compress, sign, redact, OCR, and conversion to and from Word, Excel and PowerPoint. PDF to Word keeps Arabic word order, diacritics, tables and colours. Slide handouts read right to left, and photos of paper are cleaned into one PDF. Right-click a file to open the tools that fit it; the result is saved next to the original. Files never leave your computer, and there is no account. It goes online only when you press “Check for updates”.
 
-**[Download for Windows](../../releases/latest/download/Warqly-Setup-1.9.0.exe)** · [Build and contribute](CONTRIBUTING.md)
+**[Download for Windows](../../releases/latest/download/Warqly-Setup-1.9.1.exe)** · [Build and contribute](CONTRIBUTING.md)
 
 <p align="center"><a href="LICENSE">AGPL-3.0</a> · <a href="CONTRIBUTING.md">للمطورين</a></p>

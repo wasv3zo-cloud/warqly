@@ -1,7 +1,8 @@
 {
   "name": "warqly-desktop",
   "productName": "Warqly",
-  "version": "1.9.0",
+  "version": "1.9.1",
+  "runtime": 1,
   "description": "ورقلي — أدوات PDF تعمل على جهازك دون إنترنت",
   "author": "Turki Al-Mutairi",
   "license": "AGPL-3.0-or-later",

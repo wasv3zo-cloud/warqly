@@ -8,6 +8,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AppVersion } from "@/components/AppVersion";
 import { SearchTools } from "@/components/SearchTools";
+import { UpdateButton } from "@/components/UpdateButton";
 import { dir, getDict, isLocale, locales, type Locale } from "@/lib/i18n";
 // Bundled fonts: no network request, so they work offline in the desktop app.
 import "@fontsource/ibm-plex-sans-arabic/400.css";
@@ -52,6 +53,7 @@ export default async function LocaleLayout({ children, params }: {
             </Link>
             <span className="flex items-center gap-3">
               <SearchTools locale={locale} />
+              <UpdateButton locale={locale} />
               <Link href={`/${other}`} className="rounded-[8px] px-3 py-1.5 text-sm text-muted hover:bg-sheet hover:text-ink">
                 {t.language}
               </Link>

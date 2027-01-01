@@ -23,6 +23,7 @@ from pydantic import BaseModel
 
 from .base import ServerTool, ToolUserError, run_ghostscript
 from .compress import ghostscript
+from .pages import set_bookmarks
 from .ocr_engine import check_languages, page_to_pdf, tesseract
 
 MAX_PAGES = 50  # free-tier limit; OCR costs ~1–3 s of CPU per page
@@ -87,7 +88,12 @@ def run(inputs: list[Path], workdir: Path, opts: OcrOptions) -> list[Path]:
             page.get_pixmap(dpi=DPI).save(image, jpg_quality=85)
             single = stack.enter_context(pikepdf.open(page_to_pdf(image, lang)))
             out.pages.append(single.pages[0])
+        toc = doc.get_toc()
         out.save(dest)
+    if toc:
+        with pymupdf.open(dest) as made:
+            set_bookmarks(made, toc)
+            made.saveIncr()
     return [dest]
 
 

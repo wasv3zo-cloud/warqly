@@ -1,4 +1,7 @@
-; Warqly installer. Build: makensis -DVERSION=x.y.z -DSRC=<app folder> warqly.nsi
+; Warqly installer. Build: makensis -DVERSION=x.y.z -DRUNTIME=n -DSRC=<app folder> warqly.nsi
+; With -DPATCH it makes the small update instead: Warqly's own code alone, for a copy whose bundled programs
+; carry the same RUNTIME number ("runtime" in package.json). The app downloads either and runs it with /update,
+; which skips the questions and opens the app at the end.
 ; Per-user install (no admin prompt). The app was called Waraqa / "ورقة" up to 1.6.1: those copies are
 ; removed, and their settings folder and "start with Windows" choice carry over.
 Unicode true
@@ -8,7 +11,11 @@ ManifestDPIAware true
 !include "FileFunc.nsh"
 
 Name "ورقلي - Warqly"
-OutFile "Warqly-Setup-${VERSION}.exe"
+!ifdef PATCH
+  OutFile "Warqly-Update-${VERSION}-r${RUNTIME}.exe"
+!else
+  OutFile "Warqly-Setup-${VERSION}.exe"
+!endif
 InstallDir "$LOCALAPPDATA\Programs\Warqly"
 InstallDirRegKey HKCU "Software\Warqly" "InstallDir"
 RequestExecutionLevel user
@@ -45,12 +52,9 @@ Var FIRST     ; the controls of the first view, hidden when the folder is being 
 Var FIRST2
 Var FIRST3
 Var FIRST4
-Var FIRST5
 Var PATH
 Var HERE
-Var HERE2
 Var BROWSE
-Var BROWSE2
 Var HEAD      ; the line that counts while installing
 Var NOTE
 Var BAR
@@ -76,47 +80,35 @@ Var BAR
   SendMessage ${OUT} ${WM_SETFONT} ${FONT} 1
   SetCtlColors ${OUT} ${COLOR} ${BACK}
 !macroend
-; A button in the app's colours: a link in the middle of a coloured shape with round corners. The link brings
-; focus, Space and the pointer from Windows; the shape answers clicks beside the words.
-!macro BUTTON OUT SHAPE X Y W H TEXT FONT COLOR BACK CLICK
-  System::Call 'user32::GetDC(p $DLG) p .r5'
-  System::Call 'gdi32::SelectObject(p r5, p ${FONT})'
-  StrLen $R6 "${TEXT}"
-  System::Call '*(i 0, i 0) p .R7'
-  System::Call 'gdi32::GetTextExtentPoint32(p r5, t "${TEXT}", i R6, p R7)'
-  System::Call '*$R7(i .R8, i .R9)'
-  System::Free $R7
-  System::Call 'user32::ReleaseDC(p $DLG, p r5)'
-  !insertmacro PX $R1 ${X}
-  !insertmacro PX $R2 ${Y}
-  !insertmacro PX $R3 ${W}
-  !insertmacro PX $R4 ${H}
-  IntOp $R5 $R3 - $R8
-  IntOp $R5 $R5 / 2
-  IntOp $R5 $R5 + $R1
-  IntOp $R6 $R4 - $R9
-  IntOp $R6 $R6 / 2
-  IntOp $R6 $R6 + $R2
-  nsDialogs::CreateControl ${__NSD_Link_CLASS} ${__NSD_Link_STYLE} ${__NSD_Link_EXSTYLE} $R5 $R6 $R8 $R9 "${TEXT}"
-  Pop ${OUT}
-  SendMessage ${OUT} ${WM_SETFONT} ${FONT} 1
-  SetCtlColors ${OUT} ${COLOR} ${BACK}
+; Windows' own button, in its own colours: screen readers press it as they do any other.
+!macro BUTTON OUT X Y W H TEXT FONT CLICK
+  !insertmacro ITEM ${OUT} Button ${X} ${Y} ${W} ${H} "${TEXT}" ${FONT} ${INK} ${PAPER}
   ${NSD_OnClick} ${OUT} ${CLICK}
-  !insertmacro ITEM ${SHAPE} Label ${X} ${Y} ${W} ${H} "" ${FONT} ${COLOR} ${BACK}
-  !insertmacro PX $R1 18
-  IntOp $R3 $R3 + 1
-  IntOp $R4 $R4 + 1
-  System::Call 'gdi32::CreateRoundRectRgn(i 0, i 0, i R3, i R4, i R1, i R1) p .R2'
-  System::Call 'user32::SetWindowRgn(p ${SHAPE}, p R2, i 1)'
-  ${NSD_OnClick} ${SHAPE} ${CLICK}
 !macroend
 
+Var UPDATING  ; 1: nothing to ask, the copy that is there is replaced
 Function .onInit
   InitPluginsDir
   System::Call 'user32::GetDC(p 0) p .r0'
   System::Call 'gdi32::GetDeviceCaps(p r0, i 88) i .r1'
   System::Call 'user32::ReleaseDC(p 0, p r0)'
   StrCpy $DPI $1
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/update" $1
+  ${IfNot} ${Errors}
+    StrCpy $UPDATING 1
+  ${EndIf}
+  !ifdef PATCH
+    StrCpy $UPDATING 1
+    ReadRegStr $0 HKCU "Software\Warqly" "Runtime"
+    ${If} $0 != "${RUNTIME}"
+    ${OrIfNot} ${FileExists} "$INSTDIR\resources\runtime\python.exe"
+      MessageBox MB_OK|MB_ICONEXCLAMATION|MB_RTLREADING|MB_RIGHT "هذا التحديث لا يناسب النسخة المثبّتة. نزّل المثبّت الكامل من صفحة ورقلي." /SD IDOK
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
+  !endif
 FunctionEnd
 
 !macro HIDE ID
@@ -193,6 +185,9 @@ FunctionEnd
 !macroend
 
 Function Start
+  ${If} $UPDATING == 1
+    Abort  ; no page
+  ${EndIf}
   !insertmacro PAGE sheet
   SectionGetSize 0 $1  ; KB on the disk, to the nearest ten MB
   IntOp $1 $1 + 5120
@@ -200,7 +195,7 @@ Function Start
   IntOp $1 $1 * 10
   !insertmacro ITEM $FIRST Label 272 52 310 44 "أدوات PDF على جهازك" $TITLE ${INK} ${PAPER}
   !insertmacro ITEM $FIRST2 Label 272 98 310 26 "يشغل $1 ميجابايت بعد التثبيت، ليعمل دون إنترنت." $BODY ${MUTED} ${PAPER}
-  !insertmacro BUTTON $FIRST3 $FIRST5 272 142 132 48 "ثبّت" $STRONG FFFFFF ${ACCENT} Next
+  !insertmacro BUTTON $FIRST3 272 142 132 48 "ثبّت" $STRONG Next
   !insertmacro ITEM $FIRST4 Link 272 204 96 28 "تغيير المجلد" $BODY ${ACCENT} ${PAPER}
   ${NSD_OnClick} $FIRST4 ChooseFolder
 
@@ -209,14 +204,12 @@ Function Start
   System::Call 'user32::GetWindowLong(p $PATH, i -20) i .r0'
   IntOp $0 $0 & 0xFFBF8FFF  ; a path reads from the left
   System::Call 'user32::SetWindowLong(p $PATH, i -20, i r0)'
-  !insertmacro BUTTON $HERE $HERE2 272 154 132 48 "ثبّت هنا" $STRONG FFFFFF ${ACCENT} Next
-  !insertmacro BUTTON $BROWSE $BROWSE2 416 154 108 48 "استعراض" $BODY ${INK} FFFFFF Browse
+  !insertmacro BUTTON $HERE 272 154 132 48 "ثبّت هنا" $STRONG Next
+  !insertmacro BUTTON $BROWSE 416 154 108 48 "استعراض" $BODY Browse
   ShowWindow $HEAD 0
   ShowWindow $PATH 0
   ShowWindow $HERE 0
-  ShowWindow $HERE2 0
   ShowWindow $BROWSE 0
-  ShowWindow $BROWSE2 0
   ${NSD_SetFocus} $FIRST3
   nsDialogs::Show
 FunctionEnd
@@ -232,13 +225,10 @@ Function ChooseFolder
   ShowWindow $FIRST2 0
   ShowWindow $FIRST3 0
   ShowWindow $FIRST4 0
-  ShowWindow $FIRST5 0
   ShowWindow $HEAD 5
   ShowWindow $PATH 5
   ShowWindow $HERE 5
-  ShowWindow $HERE2 5
   ShowWindow $BROWSE 5
-  ShowWindow $BROWSE2 5
   ${NSD_SetFocus} $BROWSE
 FunctionEnd
 
@@ -381,10 +371,14 @@ FunctionEnd
 !macroend
 
 Function Done
+  ${If} $UPDATING == 1
+    Call Open
+    Abort  ; no page
+  ${EndIf}
   !insertmacro PAGE done
   !insertmacro ITEM $0 Label 272 60 310 44 "ورقلي جاهز" $TITLE ${INK} ${PAPER}
   !insertmacro ITEM $0 Label 272 106 310 26 "انقر أي ملف PDF بالزر الأيمن واختر «ورقلي»." $BODY ${MUTED} ${PAPER}
-  !insertmacro BUTTON $FIRST3 $FIRST5 272 152 160 48 "افتح ورقلي" $STRONG FFFFFF ${ACCENT} Next
+  !insertmacro BUTTON $FIRST3 272 152 160 48 "افتح ورقلي" $STRONG Next
   ${NSD_SetFocus} $FIRST3
   !insertmacro CANCLOSE  ; closes without opening the app
   nsDialogs::Show
@@ -474,6 +468,7 @@ FunctionEnd
 Section "Install"
   !insertmacro STOP
   Sleep 1500
+!ifndef PATCH
   ; Remove every earlier version before installing: both names' own keys, then any other uninstall
   ; entry named Waraqa/ورقة (e.g. the 1.1.0 electron-builder install), with its shortcuts.
   ReadRegStr $0 HKCU "Software\Waraqa" "InstallDir"
@@ -516,12 +511,17 @@ Section "Install"
     WriteRegStr HKCU "${RUN}" "electron.app.Warqly" '"$INSTDIR\Warqly.exe" --hidden'
     DeleteRegValue HKCU "${RUN}" "electron.app.Waraqa"
   !insertmacro CLEAN "$INSTDIR"
+!else
+  RMDir /r "$INSTDIR\resources\web"
+  RMDir /r "$INSTDIR\resources\api"
+!endif
   SetOverwrite try  ; a file that can't be written is told by WRITTEN, not by Windows' own question
   !insertmacro STEP 0 "نسخ الواجهة."
   SetOutPath "$INSTDIR\resources"
   File "${SRC}\resources\*.*"
   File /r "${SRC}\resources\web"
   File /r "${SRC}\resources\api"
+!ifndef PATCH
   !insertmacro STEP 1 "نسخ لغات التعرّف على النص."
   SetOutPath "$INSTDIR\resources\runtime"
   File "${SRC}\resources\runtime\*.*"
@@ -547,13 +547,17 @@ Section "Install"
   File /x Warqly.exe "${SRC}\*.*"
   !insertmacro STEP 63 "نسخ أكبر ملف في البرنامج."
   File "${SRC}\Warqly.exe"
+!endif
   !insertmacro STEP 98 "إنشاء الاختصارات."
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$DESKTOP\ورقلي.lnk" "$INSTDIR\Warqly.exe" "" "$INSTDIR\icon.ico"
+  ${If} $UPDATING != 1  ; one the user deleted stays deleted
+    CreateShortcut "$DESKTOP\ورقلي.lnk" "$INSTDIR\Warqly.exe" "" "$INSTDIR\icon.ico"
+  ${EndIf}
   CreateDirectory "$SMPROGRAMS\Warqly"
   CreateShortcut "$SMPROGRAMS\Warqly\ورقلي.lnk" "$INSTDIR\Warqly.exe" "" "$INSTDIR\icon.ico"
   WriteRegStr HKCU "Software\Warqly" "InstallDir" "$INSTDIR"
+  WriteRegStr HKCU "Software\Warqly" "Runtime" "${RUNTIME}"
   WriteRegStr HKCU "${UNINST}" "DisplayName" "ورقلي - Warqly"
   WriteRegStr HKCU "${UNINST}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINST}" "Publisher" "Turki Al-Mutairi"

@@ -38,7 +38,7 @@ async function runOne(slug: ToolSlug, files: File[], opts: unknown, signal: Abor
     out = res;
   } else {
     const inputs = await Promise.all(files.map(async (f) => ({ name: f.name, type: f.type, bytes: await f.arrayBuffer() })));
-    out = await runInWorker(slug, inputs, opts, `${slug}.zip`);
+    out = await runInWorker(slug, inputs, opts, `${slug}.zip`, signal);
   }
   if (signal.aborted) throw new ToolError("cancelled");
   // The file keeps its own name all the way, instead of collecting a suffix per step.

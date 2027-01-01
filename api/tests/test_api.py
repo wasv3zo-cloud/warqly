@@ -60,7 +60,7 @@ def test_health_lists_tools(client):
     assert set(tools) == {"compress-pdf", "office-to-pdf", "protect-pdf", "unlock-pdf", "ocr-pdf", "pdf-to-word",
                           "pdf-to-jpg", "pdf-to-excel", "repair-pdf",
                           "redact-pdf", "compare-pdf", "pdf-to-pptx", "pdf-to-pdfa", "html-to-pdf", "merge-pdf",
-                          "pdf-to-markdown", "jpg-to-pdf", "slides-handout"}
+                          "pdf-to-markdown", "jpg-to-pdf", "slides-handout", "remove-pages", "extract-pages", "organize-pdf"}
 
 
 @pytest.mark.skipif(not TOOLS["compress-pdf"].is_available(), reason="Ghostscript not installed")
@@ -411,7 +411,8 @@ def test_percent_sign_in_a_name(client, tool, name):
 
 
 BAD_PDFS = {"encrypted": lambda: make_pdf(2, password="1234"), "wrongType": lambda: b"%PDF-1.7\nnothing here"}
-OPTIONS = {"protect-pdf": {"password": "1234"}, "unlock-pdf": {"password": "0000"}, "redact-pdf": {"words": "x"}}
+OPTIONS = {"protect-pdf": {"password": "1234"}, "unlock-pdf": {"password": "0000"}, "redact-pdf": {"words": "x"},
+           "remove-pages": {"pages": "1"}, "extract-pages": {"pages": "1"}, "organize-pdf": {"pages": [{"index": 0}]}}
 
 
 @pytest.mark.parametrize("why", BAD_PDFS)
@@ -717,3 +718,85 @@ def test_redaction_reaches_what_a_reader_does_not_see(client):
     from app.tools.pdf_more import PATTERNS
     for number in ("+966 55 123 4567", "966 55 123 4567+"):  # the second is how an Arabic line gives it
         assert re.search(PATTERNS["phones"], number).group() == number
+
+
+@pytest.mark.parametrize("option, line, kept", [
+    ("phones", "IBAN SA03 8000 0000 6080 1016 7519 end", "IBAN SA end"),
+    ("phones", "card 4111 1111 1111 1111 end", "card end"),
+    ("phones", "call 0551234567 or +966 55 123 4567 on 2026-12-28", "call or on 2026-12-28"),
+    ("ids", "3 1023456789 95 88", "3 95 88"),
+    ("ids", "no 4111 1111 1111 11 end", "no end"),
+    ("ibans", "IBAN SA03 8000 0000 6080 1016 7519 and 0551234567", "IBAN and 0551234567"),
+    ("ibans", "IBAN SA0380000000608010167519 end", "IBAN end"),
+    ("emails", "to o'brien@mail.com, a+b@x.edu.sa end", "to , end"),
+])
+def test_redaction_never_leaves_part_of_a_number(client, option, line, kept):
+    tid, _ = run(client, "redact-pdf", [("a.pdf", _page(line), "application/pdf")], {option: True})
+    assert pymupdf.open(stream=client.get(f"/tasks/{tid}/download").content)[0].get_text().split() == kept.split()
+
+
+def _book(tag: str) -> bytes:
+    doc = pymupdf.open()
+    for n in range(1, 5):
+        page = doc.new_page()
+        page.insert_text((72, 72), f"{tag} text{n}")
+        field = pymupdf.Widget()
+        field.field_name, field.field_type, field.rect = f"field{n}", pymupdf.PDF_WIDGET_TYPE_TEXT, pymupdf.Rect(72, 100, 300, 120)
+        field.field_value = f"value{n}"
+        page.add_widget(field)
+    doc[0].insert_link({"kind": pymupdf.LINK_GOTO, "page": 2, "from": pymupdf.Rect(72, 60, 200, 80), "to": pymupdf.Point(0, 0)})
+    doc.set_toc([[1, "One", 1], [2, "Two", 2], [3, "Three", 3], [1, "Four", 4]])
+    return doc.tobytes()
+
+
+@pytest.mark.parametrize("tool, options, order, toc", [
+    ("remove-pages", {"pages": "٢"}, [1, 3, 4], [[1, "One", 1], [2, "Three", 2], [1, "Four", 3]]),
+    ("extract-pages", {"pages": "3-4، 1"}, [1, 3, 4], [[1, "One", 1], [2, "Three", 2], [1, "Four", 3]]),
+    ("organize-pdf", {"pages": [{"index": 2, "rotate": 90}, {"index": 0, "rotate": 0}]}, [3, 1], [[1, "Three", 1], [1, "One", 2]]),
+])
+def test_pages_keep_their_bookmarks_fields_and_links(client, tool, options, order, toc):
+    tid, _ = run(client, tool, [("a.pdf", _book("a"), "application/pdf")], options)
+    data = client.get(f"/tasks/{tid}/download").content
+    doc = pymupdf.open(stream=data)
+    assert doc.get_toc() == toc
+    assert [[w.field_value for w in page.widgets()] for page in doc] == [[f"value{n}"] for n in order]
+    assert doc[order.index(1)].get_links()[0]["page"] == order.index(3)
+    if tool == "organize-pdf":
+        assert doc[0].rotation == 90
+    left = everything_in(data)
+    assert "Two" not in left and "value2" not in left and "text2" not in left, "nothing of a removed page stays"
+
+
+def test_bad_page_choices_are_refused(client):
+    for tool, options in (("remove-pages", {"pages": "1-4"}), ("extract-pages", {"pages": "5"}), ("extract-pages", {"pages": "x"}),
+                          ("organize-pdf", {"pages": []}), ("organize-pdf", {"pages": [{"index": 9}]})):
+        _, state = run(client, tool, [("a.pdf", _book("a"), "application/pdf")], options, expect="failed")
+        assert state["error"] == "invalidRanges"
+
+
+def test_merge_keeps_bookmarks_and_fields(client):
+    tid, _ = run(client, "merge-pdf", [(f"{t}.pdf", _book(t), "application/pdf") for t in "ab"])
+    doc = pymupdf.open(stream=client.get(f"/tasks/{tid}/download").content)
+    assert [b[1:] for b in doc.get_toc()] == [[t, n + k] for k in (0, 4) for n, t in enumerate(("One", "Two", "Three", "Four"), 1)]
+    assert [[w.field_value for w in page.widgets()] for page in doc] == [[f"value{n}"] for n in (1, 2, 3, 4)] * 2
+
+
+@pytest.mark.skipif(not TOOLS["ocr-pdf"].is_available(), reason="Tesseract not installed")
+def test_ocr_keeps_bookmarks(client):
+    tid, _ = run(client, "ocr-pdf", [("a.pdf", _book("some words that are long enough"), "application/pdf")], {"lang": "eng"})
+    assert len(pymupdf.open(stream=client.get(f"/tasks/{tid}/download").content).get_toc()) == 4
+
+
+def test_a_deep_warm_shadow_leaves_no_yellow_and_a_dark_picture_keeps_its_colour():
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+    from app.tools.images import cleaned
+
+    page = Image.new("RGB", (1600, 2200), (250, 246, 236))
+    ImageDraw.Draw(page).rectangle((1000, 200, 1500, 700), fill=(20, 30, 90))
+    shadow = Image.new("RGB", page.size, "white")
+    ImageDraw.Draw(shadow).rectangle((0, 1000, 900, 2200), fill=(80, 74, 64))
+    page = cleaned(ImageChops.multiply(page, shadow.filter(ImageFilter.GaussianBlur(60))))
+    paper, picture = page.getpixel((400, 1630)), page.getpixel((1250, 450))
+    assert max(paper) - min(paper) < 12 and min(paper) > 200, paper
+    assert picture[2] > 2 * picture[0], picture

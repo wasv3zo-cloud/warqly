@@ -8,7 +8,7 @@
  *   4. wait until the API answers /health, then show the window.
  *
  * Everything listens on 127.0.0.1 only, so nothing is reachable from the network
- * and no file ever leaves the computer.
+ * and no file ever leaves the computer. The one exception to "offline" is updates.js, when the user asks.
  */
 const { app, BrowserWindow, ipcMain, shell, dialog, session, Tray, Menu, screen, Notification, globalShortcut } = require("electron");
 const { spawn } = require("node:child_process");
@@ -16,6 +16,8 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { freePort, startStaticServer, waitForHealth } = require("./server");
+const updates = require("./updates");
+const { runtime } = require("../package.json");
 
 const DEV = !app.isPackaged;
 const RES = DEV ? path.join(__dirname, "..", "..") : process.resourcesPath;
@@ -122,6 +124,16 @@ function startApi(port, uiOrigin, key) {
   });
 }
 
+const languageFile = () => path.join(app.getPath("userData"), "language");
+function language() {
+  try {
+    return fs.readFileSync(languageFile(), "utf8") === "en" ? "en" : "ar";
+  } catch {
+    return "ar";
+  }
+}
+const pageUrl = (slug) => `${uiBase}/${language()}/${slug ? `${slug}/` : ""}`;
+
 /**
  * The main window: made when first needed, let go some minutes after it was closed.
  * Returns when its page is drawn; the caller shows it.
@@ -180,7 +192,14 @@ function createWindow(slug) {
   });
   mainWindow.on("show", () => clearTimeout(letGo));
   mainWindow.on("closed", () => { clearTimeout(letGo); mainWindow = null; });
-  mainWindow.loadURL(`${uiBase}/ar/${slug ? `${slug}/` : ""}`);
+  // The language the user last chose, for the next start.
+  const remember = (_e, url) => {
+    const lang = /^\/(ar|en)(\/|$)/.exec(new URL(url).pathname)?.[1];
+    if (lang && lang !== language()) fs.writeFile(languageFile(), lang, () => {});
+  };
+  mainWindow.webContents.on("did-navigate", remember);
+  mainWindow.webContents.on("did-navigate-in-page", remember);
+  mainWindow.loadURL(pageUrl(slug));
   return new Promise((resolve) => {
     mainWindow.once("ready-to-show", resolve);
     setTimeout(resolve, 8000);  // a page that never says it is ready is shown all the same
@@ -269,7 +288,7 @@ let menuFiles = [];  // files the menu was opened on from Explorer
 function showMain(slug) {
   if (!uiBase) return;  // still starting up
   if (!mainWindow) return createWindow(slug).then(() => mainWindow?.show());
-  if (slug !== undefined) mainWindow.loadURL(`${uiBase}/ar/${slug ? `${slug}/` : ""}`);
+  if (slug !== undefined) mainWindow.loadURL(pageUrl(slug));
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
@@ -547,6 +566,38 @@ ipcMain.handle("warqly:save", async (_e, name, json) => {
   await fs.promises.rename(`${file}.tmp`, file);
 });
 
+// ------------------------------------------------------------- updates --
+
+const updateDir = () => path.join(app.getPath("userData"), "update");
+let offered = null;     // what the last check found; the page never names a file or an address
+let downloading = null;
+let installer = "";     // downloaded and checked
+ipcMain.handle("warqly:update-check", async () => {
+  const test = DEV && process.env.WARQLY_UPDATE_API;
+  offered = await updates.check(app.getVersion(), runtime, test || undefined);
+  if (test && offered) offered.url = `${test}${offered.name}`;
+  return offered && { version: offered.version, size: offered.size, notes: offered.notes };
+});
+ipcMain.handle("warqly:update-download", async (event) => {
+  if (!offered || downloading) throw new Error("nothing to download");
+  downloading = new AbortController();
+  let last = -1;
+  try {
+    installer = await updates.download(offered, updateDir(), downloading.signal, (percent) => {
+      if (percent !== last && !event.sender.isDestroyed()) event.sender.send("warqly:update-percent", (last = percent));
+    });
+  } finally {
+    downloading = null;
+  }
+});
+ipcMain.on("warqly:update-cancel", () => downloading?.abort());
+ipcMain.on("warqly:update-install", () => {
+  if (!installer) return;
+  app.isUpdating = app.isQuitting = true;
+  app.quit();
+});
+ipcMain.on("warqly:update-page", () => shell.openExternal(updates.RELEASES));
+
 ipcMain.on("warqly:config", (event) => {
   event.returnValue = config;
 });
@@ -555,6 +606,7 @@ app.whenReady().then(async () => {
   // The switches above don't cover a computer that reaches the internet through a proxy.
   session.defaultSession.setSpellCheckerEnabled(false);  // or Chromium fetches a dictionary
   await session.defaultSession.setProxy({ mode: "direct" });
+  fs.rm(updateDir(), { recursive: true, force: true }, () => {});  // an update that was installed
   const quiet = process.argv.includes("--hidden");  // started with Windows: straight to the tray
   const splash = quiet ? null : showLoading();
   try {
@@ -587,7 +639,12 @@ app.on("before-quit", () => { app.isQuitting = true; });
 app.on("will-quit", (event) => {
   event.preventDefault();
   globalShortcut.unregisterAll();
-  const end = () => { clearData(); app.exit(0); };
+  const end = () => {
+    clearData();
+    // It shows its progress, then opens the new version.
+    if (app.isUpdating && WIN) spawn(installer, ["/update"], { detached: true, stdio: "ignore" }).unref();
+    app.exit(0);
+  };
   if (!apiProcess) return end();
   apiProcess.once("exit", end);
   setTimeout(end, 4000);  // an engine that won't stop doesn't keep the app open

@@ -14,7 +14,7 @@ export function PageOrganizer({ bytes, onChange, t }: { bytes: ArrayBuffer; onCh
 
   useEffect(() => {
     // Every page, however many: one that isn't listed here would be missing from the result.
-    pdfPageImages(bytes, 150, Infinity).then((imgs) => setPages(imgs.map((img, index) => ({ index, rotate: 0, url: img.url }))),
+    pdfPageImages(bytes, 150).then((imgs) => setPages(imgs.map((img, index) => ({ index, rotate: 0, url: img.url }))),
       (err) => setFailed(err.code));
   }, [bytes]);
   useEffect(() => { if (pages) onChange({ pages: pages.map(({ index, rotate }) => ({ index, rotate })) }); }, [pages, onChange]);

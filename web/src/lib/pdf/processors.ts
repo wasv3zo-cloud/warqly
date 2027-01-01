@@ -11,7 +11,7 @@ import {
   PDFRadioGroup, PDFTextField,
   popGraphicsState, pushGraphicsState, rgb, StandardFonts, TextAlignment,
 } from "pdf-lib";
-import { parsePageSet, parseRangeGroups } from "./ranges";
+import { parseRangeGroups } from "./ranges";
 
 export interface InputFile {
   name: string;
@@ -34,7 +34,6 @@ export class UserError extends Error {
 // ---------------------------------------------------------------- options --
 
 export interface SplitOptions { mode: "ranges" | "each"; ranges: string }
-export interface RemoveOptions { pages: string }
 export interface RotateOptions { angle: 90 | 180 | 270 }
 export interface NumbersOptions {
   position: "bottom-center" | "bottom-left" | "bottom-right";
@@ -71,15 +70,11 @@ export const formReady = (fields: NewField[]) =>
 
 export type ToolOptions = {
   "create-form": CreateFormOptions;
-  "organize-pdf": OrganizeOptions;
   "sign-pdf": StampOptions;
   "edit-pdf": StampOptions;
   "crop-pdf": CropOptions;
   "fill-form": FormOptions;
-  "merge-pdf": Record<string, never>;
   "split-pdf": SplitOptions;
-  "remove-pages": RemoveOptions;
-  "extract-pages": RemoveOptions;
   "rotate-pdf": RotateOptions;
   "page-numbers": NumbersOptions;
   watermark: WatermarkOptions;
@@ -118,17 +113,6 @@ async function copyPages(src: PDFDocument, indexes: number[]): Promise<Uint8Arra
 
 // ------------------------------------------------------------- processors --
 
-async function merge(files: InputFile[]): Promise<OutputFile[]> {
-  if (files.length < 2) throw new UserError("needMore");
-  const out = await PDFDocument.create();
-  for (const file of files) {
-    const src = await load(file);
-    const pages = await out.copyPages(src, src.getPageIndices());
-    pages.forEach((p) => out.addPage(p));
-  }
-  return [{ name: "merged.pdf", bytes: await out.save() }];
-}
-
 async function split([file]: InputFile[], opts: SplitOptions): Promise<OutputFile[]> {
   const src = await load(file);
   const count = src.getPageCount();
@@ -153,42 +137,6 @@ async function split([file]: InputFile[], opts: SplitOptions): Promise<OutputFil
     outputs.push({ name: `${stem}_${label}.pdf`, bytes: await copyPages(src, group) });
   }
   return outputs;
-}
-
-async function removePages([file]: InputFile[], opts: RemoveOptions): Promise<OutputFile[]> {
-  const src = await load(file);
-  let toRemove: number[];
-  try {
-    toRemove = parsePageSet(opts.pages, src.getPageCount());
-  } catch {
-    throw new UserError("invalidRanges");
-  }
-  const keep = src.getPageIndices().filter((i) => !toRemove.includes(i));
-  if (keep.length === 0) throw new UserError("invalidRanges"); // cannot delete every page
-  return [{ name: `${baseName(file.name)}_edited.pdf`, bytes: await copyPages(src, keep) }];
-}
-
-async function extractPages([file]: InputFile[], opts: RemoveOptions): Promise<OutputFile[]> {
-  const src = await load(file);
-  let pages: number[];
-  try {
-    pages = parsePageSet(opts.pages, src.getPageCount());
-  } catch {
-    throw new UserError("invalidRanges");
-  }
-  return [{ name: `${baseName(file.name)}_extracted.pdf`, bytes: await copyPages(src, pages) }];
-}
-
-async function organize([file]: InputFile[], opts: OrganizeOptions): Promise<OutputFile[]> {
-  const src = await load(file);
-  if (opts.pages.length === 0) throw new UserError("invalidRanges"); // every page was deleted
-  const out = await PDFDocument.create();
-  const pages = await out.copyPages(src, opts.pages.map((p) => p.index));
-  pages.forEach((page, i) => {
-    page.setRotation(degrees((page.getRotation().angle + opts.pages[i].rotate) % 360));
-    out.addPage(page);
-  });
-  return [{ name: `${baseName(file.name)}_organized.pdf`, bytes: await out.save() }];
 }
 
 /** The page as a reader sees it, cropped and turned: its size, and where a point (from its left and top) is in the PDF. */
@@ -402,11 +350,7 @@ export type ClientSlug = keyof ToolOptions;
 type Processor<S extends ClientSlug> = (files: InputFile[], opts: ToolOptions[S]) => Promise<OutputFile[]>;
 
 const processors: { [S in ClientSlug]: Processor<S> } = {
-  "merge-pdf": merge,
   "split-pdf": split,
-  "remove-pages": removePages,
-  "extract-pages": extractPages,
-  "organize-pdf": organize,
   "sign-pdf": (f: InputFile[], o: StampOptions) => stamp(f, o, "signed"),
   "edit-pdf": (f: InputFile[], o: StampOptions) => stamp(f, o, "edited"),
   "crop-pdf": crop,

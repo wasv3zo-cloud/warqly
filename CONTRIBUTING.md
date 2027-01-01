@@ -27,16 +27,20 @@ cd web
 npm install
 npm run export
 
+# Updates
+node --test desktop/test/updates.test.js
+
 # Whole app (Linux, with an Electron binary)
 export ELECTRON=/path/to/electron
 xvfb-run node e2e/tools.cjs
 python3 e2e/check.py
 xvfb-run node e2e/quick.cjs
+xvfb-run node e2e/window.cjs
 xvfb-run python3 e2e/offline.py   # fails if anything tries to leave this computer (needs strace)
 ```
 
 ## Build the installer
 
-`makensis -DVERSION=x.y.z -DSRC=<app folder> desktop/warqly.nsi`
+`./build-kit/build.sh <work folder>` on Linux or WSL. It needs 7z, Node 22, Python 3 and makensis.
 
-The Windows runtime (Python, Tesseract, Ghostscript) is not in the repository yet, so the installer cannot be built from a clone alone.
+The Windows runtime (Electron, Python, Tesseract, Ghostscript) is taken from the published 1.9.0 installer. The result is two files, and a release needs both: the full `Warqly-Setup-x.y.z.exe`, and the small `Warqly-Update-x.y.z-rN.exe` that the app downloads when its own runtime has the same number N (`runtime` in `desktop/package.json`; raise it whenever the runtime changes). Tag the release `vx.y.z`: the list items in its notes are what the app shows as improvements.

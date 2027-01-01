@@ -51,17 +51,49 @@ export class ToolError extends Error {
   }
 }
 
+/** Opens without a password but forbids copying or printing: pdf-lib can't read it, so the engine writes an open copy. */
+export async function withoutLimits(file: InputFile, signal: AbortSignal): Promise<InputFile> {
+  const { deleteServerTask, runServerTool } = await import("../api");
+  const res = await runServerTool("unlock-pdf", [new File([file.bytes], "a.pdf", { type: "application/pdf" })], { password: "" }, signal, () => {})
+    .catch((err) => { throw err.code === "wrongPassword" ? new ToolError("encrypted") : err; });
+  deleteServerTask(res.taskId).catch(() => {});
+  return { ...file, bytes: res.bytes.buffer as ArrayBuffer };
+}
+
+/** Work in the worker can't be interrupted, so the worker itself ends; the next call starts another. */
+function stopWorker() {
+  worker?.terminate();
+  worker = null;
+  for (const [id, { resolve }] of pending) resolve({ id, ok: false, code: "cancelled" });
+  pending.clear();
+}
+
 export async function runInWorker(
   slug: ToolSlug,
   files: InputFile[],
   opts: unknown,
   zipName: string,
+  signal: AbortSignal,
 ): Promise<OutputFile> {
+  signal.addEventListener("abort", stopWorker, { once: true });
+  try {
+    const first = await attempt(slug, files, opts, zipName);
+    if (first.ok) return first.file!;
+    if (first.code !== "encrypted" || signal.aborted) throw new ToolError(first.code);
+    const open: InputFile[] = [];
+    for (const f of files) open.push(await withoutLimits(f, signal)); // one of them, and the others come back as they were
+    const again = await attempt(slug, open, opts, zipName);
+    if (!again.ok) throw new ToolError(again.code);
+    return again.file!;
+  } finally {
+    signal.removeEventListener("abort", stopWorker);
+  }
+}
+
+function attempt(slug: ToolSlug, files: InputFile[], opts: unknown, zipName: string) {
   // Copy the buffers so the originals stay usable if the user runs the tool again.
   const copies = files.map((f) => ({ ...f, bytes: f.bytes.slice(0) }));
-  const res = await send({ kind: "run", slug, files: copies, opts, zipName }, copies.map((f) => f.bytes));
-  if (!res.ok) throw new ToolError(res.code);
-  return res.file!;
+  return send({ kind: "run", slug, files: copies, opts, zipName }, copies.map((f) => f.bytes));
 }
 
 export async function countPagesInWorker(bytes: ArrayBuffer): Promise<number | null> {

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 import pymupdf
-from PIL import Image, ImageFilter, ImageMath, ImageOps
+from PIL import Image, ImageChops, ImageFilter, ImageMath, ImageOps
 from pillow_heif import register_heif_opener
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -36,7 +36,12 @@ def cleaned(im: Image.Image) -> Image.Image:
     small.thumbnail((200, 200), Image.BOX)  # one size for every photo, so 9 below is always about a line of writing
     paper = small.filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.MinFilter(9)).filter(ImageFilter.GaussianBlur(2))
     floor = max(paper.convert("L").getextrema()) * 35 // 100
-    paper = paper.point(lambda v: max(v, floor)).resize(im.size, Image.BICUBIC)
+    # The floor leans with the shadow's own colour, or a deep warm shadow would leave the paper yellow; a strong
+    # colour is a picture's, and stays.
+    light = ImageChops.lighter(ImageChops.lighter(*paper.split()[:2]), paper.getchannel("B"))
+    lean = lambda ops: ops["max"](ops["band"], ops["max"](floor * ops["band"] / ops["max"](ops["light"], 1), floor * 7 / 10))
+    paper = Image.merge("RGB", [ImageMath.lambda_eval(lean, band=b, light=light).convert("L") for b in paper.split()])
+    paper = paper.resize(im.size, Image.BICUBIC)
     even = lambda ops: ops["ink"] * 255 / ops["max"](ops["paper"], 1)
     bands = [ImageMath.lambda_eval(even, ink=a, paper=b).convert("L") for a, b in zip(im.split(), paper.split())]
     dark, white = 30, 247  # whiter than 247 of 255 is paper; lower would wipe light pencil

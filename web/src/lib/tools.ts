@@ -83,7 +83,7 @@ export const tools: Tool[] = [
     accept: PDF,
     multiple: true,
     minFiles: 2,
-    runsOn: "client",
+    runsOn: "server",
     next: ["page-numbers", "watermark", "split-pdf"],
     text: {
       ar: { name: "دمج PDF", desc: "اجمع عدة ملفات PDF في ملف واحد بالترتيب الذي تختاره.", action: "دمج الملفات" },
@@ -109,7 +109,7 @@ export const tools: Tool[] = [
     accept: PDF,
     multiple: false,
     minFiles: 1,
-    runsOn: "client",
+    runsOn: "server",
     next: ["page-numbers", "merge-pdf"],
     text: {
       ar: { name: "حذف الصفحات", desc: "احذف الصفحات التي لا تحتاجها من ملفك.", action: "حذف الصفحات" },
@@ -122,7 +122,7 @@ export const tools: Tool[] = [
     accept: PDF,
     multiple: false,
     minFiles: 1,
-    runsOn: "client",
+    runsOn: "server",
     next: ["merge-pdf", "page-numbers"],
     text: {
       ar: { name: "استخراج الصفحات", desc: "انسخ الصفحات التي تختارها إلى ملف PDF جديد.", action: "استخراج الصفحات" },
@@ -317,7 +317,7 @@ export const tools: Tool[] = [
     accept: PDF,
     multiple: false,
     minFiles: 1,
-    runsOn: "client",
+    runsOn: "server",
     next: ["page-numbers", "compress-pdf"],
     text: {
       ar: { name: "ترتيب الصفحات", desc: "اسحب الصفحات لترتيبها، ودوّر ما تشاء منها أو احذفه.", action: "حفظ الترتيب" },

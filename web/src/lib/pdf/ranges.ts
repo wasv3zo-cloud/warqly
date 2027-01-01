@@ -35,9 +35,3 @@ export function parseRangeGroups(input: string, pageCount: number): number[][] {
     return Array.from({ length: end - start + 1 }, (_, i) => start - 1 + i);
   });
 }
-
-/** Flattened, de-duplicated, sorted set of 0-based indexes. */
-export function parsePageSet(input: string, pageCount: number): number[] {
-  const all = parseRangeGroups(input, pageCount).flat();
-  return [...new Set(all)].sort((a, b) => a - b);
-}
