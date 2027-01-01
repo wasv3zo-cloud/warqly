@@ -146,6 +146,15 @@ const stop = (app) => app.evaluate(({ app: a }) => { a.isQuitting = true; a.exit
   assert.match(new URL(page.url()).pathname, /^\/en/);
   assert.ok(!fs.existsSync(path.join(profile, "update")), "an old download is cleared");
   console.log("ok   the language is kept for the next start");
-  await stop(app);
+
+  await page.waitForTimeout(1000); // the start screen is still fading away
+  tag = "v9.9.9";
+  const ended = new Promise((r) => app.on("close", r));
+  await page.locator("[data-update]").click();
+  await page.locator("[data-update-download]").click();
+  await page.locator("[data-update-install]").click();
+  await Promise.race([ended, new Promise((_, no) => setTimeout(() => no(new Error("the install button did nothing")), 10000))]);
+  assert.ok(fs.existsSync(path.join(profile, "update", "Warqly-Update-9.9.9-r1.exe")), "the installer is there to run");
+  console.log("ok   the install button closes the app, leaving the installer to run");
   process.exit(0);
 })().catch((err) => { console.error(err); process.exit(1); });

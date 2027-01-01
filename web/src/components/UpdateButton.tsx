@@ -32,7 +32,7 @@ export function UpdateButton({ locale }: { locale: Locale }) {
   const cancelled = useRef(false);
   useEffect(() => setAvailable(!!window.warqly?.update), []);
   if (!available) return null;
-  const update = window.warqly!.update!;
+  const update = window.warqly!.update!; // called with no click event: one can't cross into the app, and the call would fail
 
   const check = async () => {
     setState({ kind: "checking" });
@@ -86,12 +86,12 @@ export function UpdateButton({ locale }: { locale: Locale }) {
         )}
         <div className="mt-6 flex flex-wrap items-center gap-3">
           {state.kind === "found" && <button data-update-download onClick={() => download(found!)} className="btn-primary">{L.download} <bdi dir="ltr" className="text-sm font-normal">{formatSize(found!.size)}</bdi></button>}
-          {state.kind === "ready" && <button data-update-install onClick={update.install} className="btn-primary">{L.install}</button>}
+          {state.kind === "ready" && <button data-update-install onClick={() => update.install()} className="btn-primary">{L.install}</button>}
           {state.kind === "failed" && <button onClick={check} className="btn-primary">{L.retry}</button>}
           {state.kind === "downloading"
             ? <button onClick={() => { cancelled.current = true; update.cancel(); }} className="btn-quiet">{L.cancel}</button>
             : <button onClick={() => dialog.current!.close()} className="btn-quiet">{L.close}</button>}
-          {state.kind === "failed" && <button onClick={update.openPage} className="px-2 text-sm text-muted underline underline-offset-4 hover:text-ink">{L.page}</button>}
+          {state.kind === "failed" && <button onClick={() => update.openPage()} className="px-2 text-sm text-muted underline underline-offset-4 hover:text-ink">{L.page}</button>}
         </div>
         <p className="mt-5 text-xs leading-relaxed text-muted">{L.privacy}</p>
       </dialog>
